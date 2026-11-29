@@ -11,6 +11,7 @@
 		06643E40020E2F9D5065CEE8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BDF479B266AC46B38A165EBD /* PrivacyInfo.xcprivacy */; };
 		0FA89D44C5462EA3372B545B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FC0986E8A4D6EBD7CCABC39 /* Assets.xcassets */; };
 		30D52745255A03C81C104FEF /* KeyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6649422907571F40D06C1C0 /* KeyView.swift */; };
+		3BF4625C72075D9F3412E247 /* InKeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E8425BEB89D53BF49623A4 /* InKeyboardDictation.swift */; };
 		524F6029E5CB4BC89300A2DA /* KeyboardState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C975CF74BA38A1341445DD /* KeyboardState.swift */; };
 		6205AEA3B181AFFCE9429FA4 /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BFA103EB21C944D1ED1E3FB /* KeyboardView.swift */; };
 		66175F7CB3381FA6BEDE75F5 /* KeyboardState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C975CF74BA38A1341445DD /* KeyboardState.swift */; };
@@ -55,6 +56,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		07E8425BEB89D53BF49623A4 /* InKeyboardDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InKeyboardDictation.swift; sourceTree = "<group>"; };
 		18C975CF74BA38A1341445DD /* KeyboardState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardState.swift; sourceTree = "<group>"; };
 		1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
 		2383E4AE794E3741561CF818 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -108,6 +110,7 @@
 				8BF818D216E9A174E0856C82 /* DictationOverlayView.swift */,
 				4019213444657153ECC6ED69 /* GestureEngine.swift */,
 				33CB99579BE45CFD6151D233 /* Info.plist */,
+				07E8425BEB89D53BF49623A4 /* InKeyboardDictation.swift */,
 				1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */,
 				18C975CF74BA38A1341445DD /* KeyboardState.swift */,
 				9BFA103EB21C944D1ED1E3FB /* KeyboardView.swift */,
@@ -252,6 +255,7 @@
 				E1CF7EBC60458440788C74F7 /* DictationBridge.swift in Sources */,
 				B0332A7567C6DD5ACD9C923B /* DictationOverlayView.swift in Sources */,
 				91E49CFDFA7DE2844220F1B4 /* GestureEngine.swift in Sources */,
+				3BF4625C72075D9F3412E247 /* InKeyboardDictation.swift in Sources */,
 				E93D55E4240FC6E1CABFDA01 /* KeyView.swift in Sources */,
 				D0BD643252A54F497B10DD25 /* KeyboardLayout.swift in Sources */,
 				524F6029E5CB4BC89300A2DA /* KeyboardState.swift in Sources */,
@@ -344,7 +348,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 72;
+				CURRENT_PROJECT_VERSION = 76;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -429,7 +433,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 72;
+				CURRENT_PROJECT_VERSION = 76;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

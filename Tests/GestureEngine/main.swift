@@ -180,12 +180,21 @@ if let mirror = split(width: 1000) {
     expect("mirror rail touch maps onto the primary rail", "\(10 + mirror.offset(forX: 10))", "932.0")
     expect("primary touches are not shifted", "\(mirror.offset(forX: 700))", "0.0")
     expect("the gap between halves is not shifted", "\(mirror.offset(forX: 450))", "0.0")
+    // Halves end at 318 and start at 682; the column keeps a 2pt gap each side.
+    expect("gap runs between the halves", "\(mirror.gapMinX),\(mirror.gapMaxX)", "318.0,682.0")
+    // 360pt free: "widen" fills it; two columns cap at 186pt, centred.
+    expect("widened tool column fills the gap", "\(mirror.toolColumn(height: 294, mode: .widen)?.frame ?? .zero)", "\(CGRect(x: 320, y: 0, width: 360, height: 294))")
+    expect("two-column tool column sits centred in the gap", "\(mirror.toolColumn(height: 294, mode: .twoColumns).map { "\($0.columns) \($0.frame)" } ?? "")", "2 \(CGRect(x: 407, y: 0, width: 186, height: 294))")
+}
+if let mirror = split(width: 393, mode: .always) {
+    expect("a 12pt squeezed gap gets no tool column", "\(mirror.toolColumn(height: 294, mode: .widen) == nil)", "true")
 }
 if let mirror = split(width: 1000, railOnRight: false) {
     // Primary: rail 0...78, grid 80...318. Mirror: grid 682...920, rail 922...1000.
     expect("rail-left primary puts the mirror rail on the right edge", "\(mirror.railX),\(mirror.railOnRight)", "922.0,true")
     expect("its grid touch maps onto the primary grid", "\(700 + mirror.offset(forX: 700))", "98.0")
     expect("its rail touch maps onto the primary rail", "\(990 + mirror.offset(forX: 990))", "68.0")
+    expect("rail-left primary: gap still runs between the halves", "\(mirror.gapMinX),\(mirror.gapMaxX)", "318.0,682.0")
 }
 
 print("globe out-and-back toggles the split")
