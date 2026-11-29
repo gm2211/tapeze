@@ -139,6 +139,7 @@ class KeyboardViewController: UIInputViewController {
         ])
 
         hostingController = hc
+        installSizeReadout()
         installTouchSurface()
         installDictationOverlay()
         bindKeyboardHeight()
@@ -388,8 +389,60 @@ class KeyboardViewController: UIInputViewController {
         // On the way out the system shrinks or slides the input view; don't
         // redraw the keys for that, and never answer it with a correction.
         guard !isLeaving else { return }
+        updateSizeReadout()
         publishMeasuredHeight()
         scheduleHeightCorrectionIfNeeded()
+    }
+
+    // MARK: - Size readout
+
+    /// Shown only while the keyboard is drawn clearly smaller than the height
+    /// the user picked, so a squashed keyboard can be screenshotted with the
+    /// numbers that explain it. Leaving the keyboard to turn on a debug
+    /// setting would redraw it at the right size and lose the evidence.
+    private let sizeReadout = UILabel()
+    /// Points under the asked-for height that count as squashed.
+    private static let squashedThreshold: CGFloat = 30
+
+    private func installSizeReadout() {
+        sizeReadout.translatesAutoresizingMaskIntoConstraints = false
+        sizeReadout.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
+        sizeReadout.textColor = .secondaryLabel
+        sizeReadout.numberOfLines = 1
+        sizeReadout.isUserInteractionEnabled = false
+        sizeReadout.isHidden = true
+        view.addSubview(sizeReadout)
+        NSLayoutConstraint.activate([
+            sizeReadout.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            sizeReadout.topAnchor.constraint(equalTo: view.topAnchor, constant: 1),
+        ])
+    }
+
+    private func updateSizeReadout(screen: UIScreen? = nil, limit: CGFloat?? = nil) {
+        let wanted = keyboardState.keyboardHeight
+        let effective = keyboardState.effectiveKeyboardHeight
+        let drawn = min(view.bounds.height, effective)
+        // Squashed: the system gave us less than we asked for, or the fold
+        // cap pinned us at the minimum. A cap that only trims a tall chosen
+        // height in laptop mode is expected and stays quiet.
+        let squashed = view.bounds.height > 1
+            && wanted - drawn > Self.squashedThreshold
+            && (effective - view.bounds.height > Self.squashedThreshold
+                || effective <= keyboardState.minHeight + 0.5)
+        if sizeReadout.isHidden == squashed { sizeReadout.isHidden = !squashed }
+        guard squashed else { return }
+
+        func f(_ v: CGFloat) -> String { String(format: "%.0f", v) }
+        func sc(_ c: UIUserInterfaceSizeClass) -> String { c == .regular ? "R" : c == .compact ? "C" : "?" }
+        let screenSize = (screen ?? view.window?.windowScene?.screen)?.bounds.size
+        let cap = (limit ?? keyboardState.displayHeightLimit).map(f) ?? "-"
+        let screenText = screenSize.map { f($0.width) + "x" + f($0.height) } ?? "?"
+        sizeReadout.text = [
+            "screen \(screenText)",
+            "traits \(sc(traitCollection.horizontalSizeClass))\(sc(traitCollection.verticalSizeClass))",
+            "want \(f(wanted)) cap \(cap) view \(f(view.bounds.height))x\(f(view.bounds.width))",
+            "fixes \(heightCorrectionsThisAppearance)",
+        ].joined(separator: "  ")
     }
 
     /// Touches are read by a plain UIKit view pinned over the whole input
@@ -566,14 +619,7 @@ class KeyboardViewController: UIInputViewController {
         if keyboardState.displayHeightLimit != limit {
             keyboardState.displayHeightLimit = limit
         }
-        if keyboardState.showTouchDebug {
-            func f(_ v: CGFloat) -> String { String(format: "%.0f", v) }
-            func sc(_ c: UIUserInterfaceSizeClass) -> String { c == .regular ? "R" : c == .compact ? "C" : "?" }
-            keyboardState.heightDebug = "screen \(f(screen.bounds.width))x\(f(screen.bounds.height)) "
-                + "traits \(sc(traitCollection.horizontalSizeClass))\(sc(traitCollection.verticalSizeClass)) "
-                + "want \(f(keyboardState.keyboardHeight)) cap \(limit.map(f) ?? "-") "
-                + "view \(f(view.bounds.height)) fixes \(heightCorrectionsThisAppearance)"
-        }
+        updateSizeReadout(screen: screen, limit: limit)
 
         let configuration = ScreenConfiguration.classify(
             screenSize: screen.bounds.size,
