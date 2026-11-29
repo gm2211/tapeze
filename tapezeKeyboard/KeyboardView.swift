@@ -144,10 +144,10 @@ struct KeyboardView: View {
         )
         /// One keyboard gets the tool column on the side away from the
         /// backspace rail; the keys share what is left. A split keyboard
-        /// has no room for it.
-        let showsToolColumn = !resolvedSplit.isSplit
-        let minimumToolColumnWidth: CGFloat = showsToolColumn ? ToolColumnMetrics.width : 0
-        let roomForKeys = totalWidth - (showsToolColumn ? minimumToolColumnWidth + spacing : 0)
+        /// puts it in the gap between its halves instead (below).
+        let reservesToolColumn = !resolvedSplit.isSplit
+        let minimumToolColumnWidth: CGFloat = reservesToolColumn ? ToolColumnMetrics.width : 0
+        let roomForKeys = totalWidth - (reservesToolColumn ? minimumToolColumnWidth + spacing : 0)
         let maxKeyWidthBySingle = max((roomForKeys - spacing * CGFloat(gridCols)) / CGFloat(gridCols + 1), 1)
         let fullKeyWidth = min(keyHeight * maxKeyAspectRatio, maxKeyWidthBySingle)
         let baseRailWidth = railWidth(forKeyWidth: fullKeyWidth, totalWidth: roomForKeys, minimum: minimumControlExtent)
@@ -157,14 +157,13 @@ struct KeyboardView: View {
         // column's outer edge. The backspace rail never grows.
         let keysBlockWidth = fullKeyWidth * CGFloat(gridCols) + spacing * CGFloat(gridCols) + baseRailWidth
         let fullRailWidth = baseRailWidth
-        let toolLayout = showsToolColumn
+        let toolLayout = reservesToolColumn
             ? ToolColumnLayout.resolve(
                 available: max(totalWidth - keysBlockWidth - spacing, 0),
                 mode: state.toolColumnConfig.spareWidth,
                 gap: spacing
             )
             : ToolColumnLayout.Resolved(columns: 1, width: 0, stripe: 0)
-        let toolColumnWidth: CGFloat = toolLayout.width
         let splitSizing = resolvedSplit.isSplit
             ? resolvedSplit
             : SplitSizing(isSplit: false, keyWidth: fullKeyWidth, railWidth: fullRailWidth)
@@ -210,17 +209,31 @@ struct KeyboardView: View {
             commandBarOnRight: state.commandBarOnRight
         )
 
-        let toolColumnFrame = showsToolColumn
-            ? CGRect(
-                x: state.commandBarOnRight ? toolLayout.stripe : totalWidth - toolLayout.stripe - toolColumnWidth,
+        // Split: the tool column sits in the gap between the halves, so the
+        // middle of a wide screen isn't left empty.
+        let splitToolColumn = splitMirror?.toolColumn(
+            height: totalHeight, mode: state.toolColumnConfig.spareWidth
+        )
+        let showsToolColumn = reservesToolColumn || splitToolColumn != nil
+        let toolColumns = splitToolColumn?.columns ?? toolLayout.columns
+        let toolColumnFrame: CGRect
+        if let splitToolColumn {
+            toolColumnFrame = splitToolColumn.frame
+        } else if reservesToolColumn {
+            toolColumnFrame = CGRect(
+                x: state.commandBarOnRight ? toolLayout.stripe : totalWidth - toolLayout.stripe - toolLayout.width,
                 y: 0,
-                width: toolColumnWidth,
+                width: toolLayout.width,
                 height: totalHeight
             )
-            : .zero
+        } else {
+            toolColumnFrame = .zero
+        }
+        let toolColumnWidth = toolColumnFrame.width
 
         // The emoji picker covers everything beside the tool column: the keys,
-        // the space bar and the rail.
+        // the space bar and the rail. Split, that is the half that types; the
+        // mirror half stays visible but inert.
         let emojiPickerFrame: CGRect = {
             guard showsToolColumn else { return CGRect(x: 0, y: 0, width: totalWidth, height: totalHeight) }
             if state.commandBarOnRight {
@@ -267,7 +280,7 @@ struct KeyboardView: View {
             splitMirror: splitMirror,
             hitLayout: hitLayout,
             toolColumnFrame: toolColumnFrame,
-            toolColumns: toolLayout.columns,
+            toolColumns: toolColumns,
             emojiPickerFrame: emojiPickerFrame
         )
     }
@@ -1144,7 +1157,12 @@ struct KeyboardView: View {
         if phase == .began {
             syncHitLayout(g.hitLayout)
         }
-        let dx = splitTouchOffset(touch, phase: phase, at: point, mirror: g.splitMirror)
+        // While the emoji picker is open, the mirror half is inert rather than
+        // shifted onto the picker, which covers the primary half.
+        let dx = splitTouchOffset(
+            touch, phase: phase, at: point,
+            mirror: state.isEmojiPickerOpen ? nil : g.splitMirror
+        )
         handleTouch(
             touch,
             phase: phase,
