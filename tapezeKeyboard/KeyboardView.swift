@@ -1188,6 +1188,7 @@ struct KeyboardView: View {
             "surface \(sz(sample.surfaceSize)) layout \(f(g.totalWidth))x\(f(g.totalHeight)) drawn h \(f(state.layoutHeight))",
             "grid x \(f(g.hitLayout.originX)) y \(f(g.hitLayout.originY)) key \(f(g.hitLayout.keySide))x\(f(g.hitLayout.rowHeight)) engine \(engineMatches ? "ok" : "STALE")",
             "typed \(state.touchDebug.typed)",
+            state.heightDebug,
         ]
         var regions = gestureEngine.debugKeyRegions
             .filter { $0.key.col >= 0 && $0.key.col < gridCols && $0.key.row < gridRows }

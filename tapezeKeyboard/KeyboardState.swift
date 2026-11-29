@@ -160,6 +160,10 @@ class KeyboardState: ObservableObject {
     @Published var isURLField: Bool = false
     @Published var showTouchDebug: Bool = false
     let touchDebug = TouchDebugModel()
+    /// Screen, traits and heights the controller last sized the keyboard
+    /// from, shown in the touch debug overlay. Not published: it is read on
+    /// the next touch, and must not redraw the keyboard by itself.
+    var heightDebug = ""
     @Published var showGestureTrail: Bool {
         didSet {
             if persistsSettings {

@@ -12,6 +12,13 @@ class KeyboardViewController: UIInputViewController {
     /// only run while we are settled on screen, never while iOS is bringing
     /// the keyboard in or switching it out.
     private var isOnScreen = false
+    /// True from the moment the keyboard starts leaving (the globe key, or
+    /// viewWillDisappear) until it is brought back in viewWillAppear. While
+    /// iOS swaps keyboards, any change to our constraint or
+    /// preferredContentSize reaches the host's keyboard container mid-swap,
+    /// which can crash the host app. Nothing about our size changes then.
+    private var isLeaving = false
+    private var disappearCount = 0
     private var heightCorrectionScheduled = false
     private var heightCorrectionsThisAppearance = 0
     private static let maxHeightCorrectionsPerAppearance = 3
@@ -77,7 +84,24 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onNextKeyboard: { [weak self] in
-                self?.advanceToNextInputMode()
+                guard let self else { return }
+                // Freeze our size before iOS starts the swap, not only once
+                // viewWillDisappear arrives: the swap begins inside this call.
+                self.isLeaving = true
+                self.isOnScreen = false
+                let disappearances = self.disappearCount
+                self.advanceToNextInputMode()
+                // With no other keyboard to go to, iOS keeps us on screen and
+                // never calls viewWillDisappear: unfreeze after a moment.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    guard let self,
+                          self.isLeaving,
+                          self.disappearCount == disappearances,
+                          self.view.window != nil else { return }
+                    self.isLeaving = false
+                    self.isOnScreen = true
+                    self.scheduleHeightCorrectionIfNeeded()
+                }
             },
             onToolAction: { [weak self] action in
                 self?.performToolAction(action)
@@ -317,6 +341,7 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        isLeaving = false
         configureTransparentBackgrounds()
         keyboardState.reloadPersistedAppearanceSettings()
         keyboardState.reloadToolEmoji()
@@ -349,6 +374,8 @@ class KeyboardViewController: UIInputViewController {
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        isLeaving = true
+        disappearCount += 1
         if dictationSession != nil || dictationModel.isVisible {
             finishDictation()
         }
@@ -358,6 +385,9 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // On the way out the system shrinks or slides the input view; don't
+        // redraw the keys for that, and never answer it with a correction.
+        guard !isLeaving else { return }
         publishMeasuredHeight()
         scheduleHeightCorrectionIfNeeded()
     }
@@ -457,8 +487,23 @@ class KeyboardViewController: UIInputViewController {
         view.layoutIfNeeded()
     }
 
+    /// Turning the phone (or unfolding it) resizes the input view while we
+    /// stay on screen. The corrections budget is per appearance, so a few
+    /// fights with the system earlier could leave nothing for the new size,
+    /// and the keyboard stayed squashed until the app was reopened.
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self, self.isOnScreen, !self.isLeaving else { return }
+            self.heightCorrectionsThisAppearance = 0
+            self.updateDisplayHeightLimit()
+            self.scheduleHeightCorrectionIfNeeded()
+        }
+    }
+
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        guard !isLeaving else { return }
         updateDisplayHeightLimit()
         // Never force a layout of the system's container from inside a layout
         // pass: the constraint change is picked up by this pass anyway.
@@ -494,6 +539,11 @@ class KeyboardViewController: UIInputViewController {
         let isInnerDisplay = (horizontalSizeClass == .regular && verticalSizeClass == .regular)
             || screenSize.height >= innerDisplayMinimumShortSide
         guard isInnerDisplay, screenSize.width > screenSize.height else { return nil }
+        // Regular traits with a phone-sized screen means one of the two is
+        // stale (seen while the phone unfolds or rotates). Halving a 393pt
+        // screen pinned the keyboard at its 200pt minimum, both split halves
+        // tiny, until the app was relaunched. Don't cap on a guess.
+        guard screenSize.height >= innerDisplayMinimumShortSide else { return nil }
 
         let lowerHalf = screenSize.height / 2 - foldClearance - bottomInset
         return max(minimumHeight, lowerHalf.rounded(.down))
@@ -515,6 +565,14 @@ class KeyboardViewController: UIInputViewController {
         )
         if keyboardState.displayHeightLimit != limit {
             keyboardState.displayHeightLimit = limit
+        }
+        if keyboardState.showTouchDebug {
+            func f(_ v: CGFloat) -> String { String(format: "%.0f", v) }
+            func sc(_ c: UIUserInterfaceSizeClass) -> String { c == .regular ? "R" : c == .compact ? "C" : "?" }
+            keyboardState.heightDebug = "screen \(f(screen.bounds.width))x\(f(screen.bounds.height)) "
+                + "traits \(sc(traitCollection.horizontalSizeClass))\(sc(traitCollection.verticalSizeClass)) "
+                + "want \(f(keyboardState.keyboardHeight)) cap \(limit.map(f) ?? "-") "
+                + "view \(f(view.bounds.height)) fixes \(heightCorrectionsThisAppearance)"
         }
 
         let configuration = ScreenConfiguration.classify(
@@ -554,6 +612,9 @@ class KeyboardViewController: UIInputViewController {
         // stored values already match, but the input view still needs the
         // layout pass that makes the height stick for this presentation.
         guard force || heightConstraint?.constant != height || preferredContentSize.height != height else { return }
+        // Mid-swap: keep the size we left with. viewWillAppear re-applies the
+        // current height (forced) the next time the keyboard comes in.
+        guard force || !isLeaving else { return }
 
         heightConstraint?.constant = height
         preferredContentSize = CGSize(width: 0, height: height)
