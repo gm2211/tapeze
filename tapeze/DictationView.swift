@@ -25,6 +25,7 @@ final class DictationService: ObservableObject {
     /// returns (the engine reuses them), so it reads the request from here.
     private let requestBox = RequestBox()
     private var task: SFSpeechRecognitionTask?
+    private var accumulator = TranscriptAccumulator()
     private var heartbeatTimer: Timer?
     private var lastActivity = Date()
     private var lastLevelWrite = Date.distantPast
@@ -179,6 +180,7 @@ final class DictationService: ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.taskHint = .dictation
         if recognizer.supportsOnDeviceRecognition {
             // Keeps speech on the phone, and lifts the one-minute server limit.
             request.requiresOnDeviceRecognition = true
@@ -190,12 +192,19 @@ final class DictationService: ObservableObject {
         status.transcript = ""
         status.message = nil
         let session = status.session
+        accumulator = TranscriptAccumulator()
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
+            let utteranceEnded = result?.speechRecognitionMetadata != nil
             let isFinal = result?.isFinal == true
             Task { @MainActor in
                 guard let self, self.status.session == session, self.status.phase == .listening else { return }
-                if let text { self.status.transcript = text }
+                if let text {
+                    // After a pause the recognizer starts a new phrase; keep
+                    // the earlier ones instead of replacing them.
+                    self.accumulator.update(partial: text, utteranceEnded: utteranceEnded)
+                    self.status.transcript = self.accumulator.text
+                }
                 if isFinal || error != nil {
                     self.stopListening()
                 } else {

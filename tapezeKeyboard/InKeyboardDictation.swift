@@ -7,9 +7,12 @@ import WebKit
 ///
 /// A keyboard extension's own audio engine gets shut off by the host app, so
 /// the microphone is read through `getUserMedia` in a hidden web view instead:
-/// WebKit records in its own processes and hands 16 kHz PCM back here, which
-/// goes to Apple's speech recognizer. It needs Full Access, and the mic and
-/// Speech Recognition permissions the Tapeze app already asks for.
+/// WebKit records in its own processes and hands 16 kHz PCM back here.
+///
+/// Recognition uses iOS 26's `SpeechAnalyzer` + `SpeechTranscriber` when its
+/// model is installed for the current language: it's Apple's newer model and
+/// much closer to system dictation than `SFSpeechRecognizer`'s on-device
+/// model. Otherwise it falls back to `SFSpeechRecognizer`.
 ///
 /// The web-view capture follows stephancill/ios-keyboard-dictation (MIT).
 @MainActor
@@ -22,7 +25,7 @@ final class InKeyboardDictation {
         case notNow
     }
 
-    /// Partial and final text for the current session.
+    /// The whole text for the current session so far.
     var onTranscript: ((String) -> Void)?
     /// Input loudness, 0...1.
     var onLevel: ((Float) -> Void)?
@@ -34,14 +37,14 @@ final class InKeyboardDictation {
     var onEnded: ((_ failure: String?) -> Void)?
 
     private let capture = WebAudioCapture()
-    private var recognizer: SFSpeechRecognizer?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
+    private var engine: SpeechEngine?
     private var hasAudio = false
     /// Why capture or recognition stopped, if it wasn't asked to.
     private var endReason: String?
     private var transcript = ""
     private(set) var isActive = false
+    /// Set once the iOS 26 transcriber is known to work for this language.
+    private var analyzerReady = false
     private let audioFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16,
         sampleRate: WebAudioCapture.sampleRate,
@@ -53,6 +56,13 @@ final class InKeyboardDictation {
         capture.onStarted = { [weak self] in self?.captureStarted() }
         capture.onAudio = { [weak self] data, rms in self?.append(data, rms: rms) }
         capture.onEnded = { [weak self] reason in self?.captureEnded(reason: reason) }
+        if #available(iOS 26.0, *) {
+            Task { @MainActor [weak self] in
+                // Installed now, or downloading for next time.
+                let ready = await SpeechModel.installIfNeeded()
+                self?.analyzerReady = ready
+            }
+        }
     }
 
     /// Puts the hidden web view in the keyboard's view tree. WebKit only
@@ -74,7 +84,6 @@ final class InKeyboardDictation {
         default: break
         }
         if AVAudioSession.sharedInstance().recordPermission == .denied { return .needsPermission }
-        guard currentRecognizer() != nil else { return .notNow }
         return nil
     }
 
@@ -97,40 +106,45 @@ final class InKeyboardDictation {
     }
 
     func start() {
-        guard !isActive, let recognizer = currentRecognizer() else { return }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition {
-            // Keeps speech on the phone, and lifts the one-minute server limit.
-            request.requiresOnDeviceRecognition = true
+        guard !isActive else { return }
+        let engine: SpeechEngine
+        if #available(iOS 26.0, *), analyzerReady {
+            engine = AnalyzerEngine()
+        } else if let legacy = LegacyEngine() {
+            engine = legacy
+        } else {
+            onEnded?("speech: recognition isn't available for this language")
+            return
         }
-        self.request = request
+        self.engine = engine
         isActive = true
         hasAudio = false
         endReason = nil
         transcript = ""
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal == true
-            let failure = error.map { "speech: \(($0 as NSError).domain) \(($0 as NSError).code) \($0.localizedDescription)" }
-            Task { @MainActor in
-                guard let self, self.request === request else { return }
-                if let text {
-                    self.transcript = text
-                    self.onTranscript?(text)
-                }
+        engine.start(
+            onText: { [weak self, weak engine] text in
+                guard let self, let engine, self.engine === engine else { return }
+                self.transcript = text
+                self.onTranscript?(text)
+            },
+            onFinished: { [weak self, weak engine] failure in
+                guard let self, let engine, self.engine === engine else { return }
                 if let failure, self.transcript.isEmpty { self.endReason = failure }
-                if isFinal || failure != nil { self.end() }
+                if failure != nil, engine is AnalyzerEngineMarker {
+                    // Don't keep trying a transcriber that failed; the next
+                    // session uses SFSpeechRecognizer.
+                    self.analyzerReady = false
+                }
+                self.end()
             }
-        }
+        )
         capture.start()
     }
 
     /// Stops listening and keeps what was heard.
     func stop() {
         guard isActive else { return }
-        request?.endAudio()
+        engine?.finish()
         capture.stop()
         end()
     }
@@ -138,7 +152,7 @@ final class InKeyboardDictation {
     /// Stops listening and throws the text away.
     func cancel() {
         guard isActive else { return }
-        task?.cancel()
+        engine?.cancel()
         capture.stop()
         end()
     }
@@ -150,11 +164,6 @@ final class InKeyboardDictation {
 
     // MARK: Private
 
-    private func currentRecognizer() -> SFSpeechRecognizer? {
-        if recognizer == nil { recognizer = SFSpeechRecognizer() }
-        return recognizer
-    }
-
     private func captureStarted() {
         onStarted?()
     }
@@ -163,7 +172,7 @@ final class InKeyboardDictation {
         guard isActive else { return }
         let frames = AVAudioFrameCount(data.count / 2)
         guard frames > 0,
-              let request,
+              let engine,
               let buffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frames),
               let channel = buffer.int16ChannelData?[0]
         else { return }
@@ -172,7 +181,7 @@ final class InKeyboardDictation {
             guard let base = raw.bindMemory(to: Int16.self).baseAddress else { return }
             channel.update(from: base, count: Int(frames))
         }
-        request.append(buffer)
+        engine.append(buffer)
         hasAudio = true
         onLevel?(Self.level(rms: rms))
     }
@@ -182,7 +191,7 @@ final class InKeyboardDictation {
         // with what we have rather than lose it.
         guard isActive else { return }
         if endReason == nil { endReason = "mic: \(reason)" }
-        request?.endAudio()
+        engine?.finish()
         end()
     }
 
@@ -196,8 +205,7 @@ final class InKeyboardDictation {
             failure = endReason
         }
         capture.stop()
-        task = nil
-        request = nil
+        engine = nil
         onEnded?(failure)
     }
 
@@ -206,6 +214,210 @@ final class InKeyboardDictation {
     private static func level(rms: Float) -> Float {
         let decibels = 20 * log10(max(rms, 0.000_01))
         return min(max((decibels + 50) / 40, 0), 1)
+    }
+}
+
+// MARK: - Speech engines
+
+/// Turns PCM buffers into text for one session.
+@MainActor
+private protocol SpeechEngine: AnyObject {
+    /// `onText` gets the whole session's text each time it changes.
+    /// `onFinished` is called once if recognition ends by itself, with an
+    /// error description if it failed.
+    func start(onText: @escaping (String) -> Void, onFinished: @escaping (String?) -> Void)
+    func append(_ buffer: AVAudioPCMBuffer)
+    /// No more audio; keep the text.
+    func finish()
+    /// Throw it away.
+    func cancel()
+}
+
+/// Lets non-availability-gated code ask "is this the iOS 26 engine?".
+private protocol AnalyzerEngineMarker {}
+
+private func describe(_ error: Error) -> String {
+    let ns = error as NSError
+    return "speech: \(ns.domain) \(ns.code) \(error.localizedDescription)"
+}
+
+/// `SFSpeechRecognizer`, for iOS before 26 or when the newer model isn't
+/// installed. The on-device recognizer restarts its transcript after a pause,
+/// so `TranscriptAccumulator` keeps what came before instead of letting the
+/// new phrase replace it.
+@MainActor
+private final class LegacyEngine: SpeechEngine {
+    private let recognizer: SFSpeechRecognizer
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var accumulator = TranscriptAccumulator()
+
+    init?() {
+        guard let recognizer = SFSpeechRecognizer() else { return nil }
+        self.recognizer = recognizer
+    }
+
+    func start(onText: @escaping (String) -> Void, onFinished: @escaping (String?) -> Void) {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.addsPunctuation = true
+        request.taskHint = .dictation
+        if recognizer.supportsOnDeviceRecognition {
+            // Keeps speech on the phone, and lifts the one-minute server limit.
+            request.requiresOnDeviceRecognition = true
+        }
+        self.request = request
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let utteranceEnded = result?.speechRecognitionMetadata != nil
+            let isFinal = result?.isFinal == true
+            let failure = error.map(describe)
+            Task { @MainActor in
+                guard let self, self.request === request else { return }
+                if let text {
+                    self.accumulator.update(partial: text, utteranceEnded: utteranceEnded)
+                    onText(self.accumulator.text)
+                }
+                if isFinal || failure != nil {
+                    self.request = nil
+                    onFinished(failure)
+                }
+            }
+        }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        request?.append(buffer)
+    }
+
+    func finish() {
+        request?.endAudio()
+        request = nil
+    }
+
+    func cancel() {
+        task?.cancel()
+        request = nil
+    }
+}
+
+/// iOS 26's `SpeechAnalyzer` with a `SpeechTranscriber`: Apple's newer
+/// on-device model, built for long-form dictation. Final results arrive one
+/// stretch of speech at a time and are appended, with the latest volatile
+/// (in-progress) result after them.
+@available(iOS 26.0, *)
+@MainActor
+private final class AnalyzerEngine: SpeechEngine, AnalyzerEngineMarker {
+    private var analyzer: SpeechAnalyzer?
+    private var input: AsyncStream<AnalyzerInput>.Continuation?
+    private var resultsTask: Task<Void, Never>?
+    private var converter: AVAudioConverter?
+    private var targetFormat: AVAudioFormat?
+    /// Audio that arrived before the analyzer said which format it wants.
+    private var pending: [AVAudioPCMBuffer] = []
+    private var finalized = ""
+    private var volatile = ""
+    private var isDone = false
+
+    func start(onText: @escaping (String) -> Void, onFinished: @escaping (String?) -> Void) {
+        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+        input = continuation
+        resultsTask = Task { @MainActor [weak self] in
+            guard let locale = await SpeechModel.locale() else {
+                self?.fail("speech: no transcriber for \(Locale.current.identifier)", onFinished)
+                return
+            }
+            let transcriber = SpeechModel.makeTranscriber(locale: locale)
+            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+                self?.fail("speech: no audio format for the transcriber", onFinished)
+                return
+            }
+            guard let self, !self.isDone else { return }
+            self.analyzer = analyzer
+            self.targetFormat = format
+            let pending = self.pending
+            self.pending = []
+            pending.forEach { self.feed($0) }
+            do {
+                try await analyzer.start(inputSequence: stream)
+                for try await result in transcriber.results {
+                    let text = String(result.text.characters).trimmingCharacters(in: .whitespaces)
+                    if result.isFinal {
+                        self.finalized = TranscriptAccumulator.join(self.finalized, text)
+                        self.volatile = ""
+                    } else {
+                        self.volatile = text
+                    }
+                    if !self.isDone {
+                        onText(TranscriptAccumulator.join(self.finalized, self.volatile))
+                    }
+                }
+            } catch {
+                if !self.isDone { self.fail(describe(error), onFinished) }
+            }
+        }
+    }
+
+    private func fail(_ reason: String, _ onFinished: (String?) -> Void) {
+        guard !isDone else { return }
+        isDone = true
+        input?.finish()
+        onFinished(reason)
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard !isDone else { return }
+        if targetFormat == nil {
+            pending.append(buffer)
+        } else {
+            feed(buffer)
+        }
+    }
+
+    private func feed(_ buffer: AVAudioPCMBuffer) {
+        guard let targetFormat, let converted = convert(buffer, to: targetFormat) else { return }
+        input?.yield(AnalyzerInput(buffer: converted))
+    }
+
+    private func convert(_ buffer: AVAudioPCMBuffer, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        if buffer.format == format { return buffer }
+        if converter == nil || converter?.outputFormat != format {
+            converter = AVAudioConverter(from: buffer.format, to: format)
+        }
+        guard let converter else { return nil }
+        let ratio = format.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
+        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+        var consumed = false
+        var error: NSError?
+        converter.convert(to: output, error: &error) { _, status in
+            if consumed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            consumed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return error == nil ? output : nil
+    }
+
+    func finish() {
+        guard !isDone else { return }
+        isDone = true
+        input?.finish()
+        let analyzer = analyzer
+        Task { try? await analyzer?.finalizeAndFinishThroughEndOfInput() }
+    }
+
+    func cancel() {
+        guard !isDone else { return }
+        isDone = true
+        input?.finish()
+        resultsTask?.cancel()
+        let analyzer = analyzer
+        Task { await analyzer?.cancelAndFinishNow() }
     }
 }
 
