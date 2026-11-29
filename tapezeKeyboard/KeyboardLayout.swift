@@ -580,6 +580,30 @@ struct SplitMirrorLayout: Equatable {
     let railOffset: CGFloat
     let minX: CGFloat
     let maxX: CGFloat
+    /// The clear space between the two halves, edge to edge.
+    let gapMinX: CGFloat
+    let gapMaxX: CGFloat
+
+    /// Narrower than this, the gap between halves is left empty rather
+    /// than squeezing the tool column into a sliver.
+    static let minimumToolColumnWidth: CGFloat = 44
+
+    /// The tool column in the gap between the halves, keeping a key gap
+    /// clear on each side, or nil when the gap is too narrow. It is sized
+    /// by the same spare-width setting as beside a single keyboard, and
+    /// centred, so any width it doesn't use is shared by both sides.
+    func toolColumn(
+        height: CGFloat, mode: ToolColumnConfig.SpareWidth
+    ) -> (frame: CGRect, columns: Int)? {
+        let available = gapMaxX - gapMinX - spacing * 2
+        guard available >= Self.minimumToolColumnWidth else { return nil }
+        let resolved = ToolColumnLayout.resolve(available: available, mode: mode, gap: spacing)
+        let frame = CGRect(
+            x: gapMinX + spacing + resolved.stripe / 2, y: 0,
+            width: resolved.width, height: height
+        )
+        return (frame, resolved.columns)
+    }
 
     /// In "Wide screens" mode the halves need at least this much clear space
     /// between them, in keys, so each half is still a full-size keyboard.
@@ -610,6 +634,9 @@ struct SplitMirrorLayout: Equatable {
         let mirrorMinX = mirrorRailOnRight ? totalWidth - halfWidth : 0
         let mirrorGridX = mirrorRailOnRight ? mirrorMinX : railWidth + spacing
         let mirrorRailX = mirrorRailOnRight ? totalWidth - railWidth : 0
+        let primaryMinX = primaryRailOnRight ? primaryGridX : primaryRailX
+        let primaryMaxX = primaryRailOnRight ? primaryRailX + railWidth : primaryGridX + mainGridWidth
+        let mirrorMaxX = mirrorMinX + halfWidth
 
         return SplitMirrorLayout(
             gridX: mirrorGridX,
@@ -620,7 +647,9 @@ struct SplitMirrorLayout: Equatable {
             gridOffset: primaryGridX - mirrorGridX,
             railOffset: primaryRailX - mirrorRailX,
             minX: mirrorMinX,
-            maxX: mirrorMinX + halfWidth
+            maxX: mirrorMaxX,
+            gapMinX: mirrorRailOnRight ? primaryMaxX : mirrorMaxX,
+            gapMaxX: mirrorRailOnRight ? mirrorMinX : primaryMinX
         )
     }
 
