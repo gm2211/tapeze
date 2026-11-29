@@ -7,6 +7,8 @@ final class DictationOverlayModel: ObservableObject {
     /// Recent input levels, oldest first, for the waveform.
     @Published var levels: [CGFloat] = Array(repeating: 0, count: DictationOverlayModel.barCount)
     @Published var isWaitingForMic = false
+    /// Set when in-keyboard dictation couldn't start; says why.
+    @Published var errorMessage: String?
 
     static let barCount = 21
 
@@ -19,6 +21,7 @@ final class DictationOverlayModel: ObservableObject {
         transcript = ""
         levels = Array(repeating: 0, count: Self.barCount)
         isWaitingForMic = false
+        errorMessage = nil
     }
 }
 
@@ -30,6 +33,8 @@ struct DictationOverlayView: View {
     @ObservedObject var state: KeyboardState
     let onDone: () -> Void
     let onCancel: () -> Void
+    /// Dictate through the Tapeze app instead.
+    let onOpenApp: () -> Void
 
     var body: some View {
         GeometryReader { geo in
@@ -40,6 +45,9 @@ struct DictationOverlayView: View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onDone)
 
+                if let error = model.errorMessage {
+                    errorContent(error, compact: compact)
+                } else {
                 VStack(spacing: compact ? 8 : 14) {
                     Waveform(levels: model.levels, color: state.theme.specialTextColor)
                         .frame(height: compact ? 30 : 46)
@@ -72,6 +80,38 @@ struct DictationOverlayView: View {
                         )
                     }
                 }
+                }
+            }
+        }
+    }
+
+    private func errorContent(_ message: String, compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
+            Text(message)
+                .font(.system(size: compact ? 13 : 15))
+                .foregroundColor(state.theme.specialTextColor)
+                .multilineTextAlignment(.center)
+                .lineLimit(5)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 20)
+                .allowsHitTesting(false)
+            HStack(spacing: compact ? 28 : 40) {
+                RoundButton(
+                    systemName: "xmark",
+                    label: "close",
+                    fill: state.theme.commandBackground,
+                    foreground: state.theme.specialTextColor.opacity(0.85),
+                    diameter: compact ? 44 : 56,
+                    action: onCancel
+                )
+                RoundButton(
+                    systemName: "arrow.up.forward.app",
+                    label: "dictate in the Tapeze app",
+                    fill: state.theme.specialTextColor,
+                    foreground: state.theme.keyboardBackground,
+                    diameter: compact ? 44 : 56,
+                    action: onOpenApp
+                )
             }
         }
     }

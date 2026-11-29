@@ -28,15 +28,18 @@ final class InKeyboardDictation {
     var onLevel: ((Float) -> Void)?
     /// The mic is open and audio is flowing.
     var onStarted: (() -> Void)?
-    /// The session ended. `failedBeforeStart` is true when no audio ever
-    /// arrived, so the caller can fall back to another way of dictating.
-    var onEnded: ((_ failedBeforeStart: Bool) -> Void)?
+    /// The session ended. `failure` is set when no audio ever arrived (or
+    /// nothing could be recognized), and says why, so the caller can show it
+    /// and offer another way of dictating.
+    var onEnded: ((_ failure: String?) -> Void)?
 
     private let capture = WebAudioCapture()
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var hasAudio = false
+    /// Why capture or recognition stopped, if it wasn't asked to.
+    private var endReason: String?
     private var transcript = ""
     private(set) var isActive = false
     private let audioFormat = AVAudioFormat(
@@ -49,7 +52,7 @@ final class InKeyboardDictation {
     init() {
         capture.onStarted = { [weak self] in self?.captureStarted() }
         capture.onAudio = { [weak self] data, rms in self?.append(data, rms: rms) }
-        capture.onEnded = { [weak self] _ in self?.captureEnded() }
+        capture.onEnded = { [weak self] reason in self?.captureEnded(reason: reason) }
     }
 
     /// Puts the hidden web view in the keyboard's view tree. WebKit only
@@ -59,14 +62,38 @@ final class InKeyboardDictation {
     }
 
     /// Why dictating here can't start right now, or nil if it can.
+    ///
+    /// Only clear refusals count. An extension can report the mic and Speech
+    /// permissions as undetermined even after the app was granted them, so
+    /// anything short of an explicit "no" is left for the real attempt to
+    /// settle (build 75 hopped to the app on those false negatives).
     func unavailableReason(hasFullAccess: Bool) -> Unavailable? {
-        guard hasFullAccess,
-              AVAudioSession.sharedInstance().recordPermission == .granted,
-              SFSpeechRecognizer.authorizationStatus() == .authorized
-        else { return .needsPermission }
-        guard capture.isReady, let recognizer = currentRecognizer(), recognizer.isAvailable
-        else { return .notNow }
+        guard hasFullAccess else { return .needsPermission }
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .denied, .restricted: return .needsPermission
+        default: break
+        }
+        if AVAudioSession.sharedInstance().recordPermission == .denied { return .needsPermission }
+        guard currentRecognizer() != nil else { return .notNow }
         return nil
+    }
+
+    /// The permissions as this keyboard sees them, for the error message.
+    static var permissionSummary: String {
+        let mic: String
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted: mic = "granted"
+        case .denied: mic = "denied"
+        default: mic = "undetermined"
+        }
+        let speech: String
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: speech = "authorized"
+        case .denied: speech = "denied"
+        case .restricted: speech = "restricted"
+        default: speech = "undetermined"
+        }
+        return "mic \(mic), speech \(speech)"
     }
 
     func start() {
@@ -81,18 +108,20 @@ final class InKeyboardDictation {
         self.request = request
         isActive = true
         hasAudio = false
+        endReason = nil
         transcript = ""
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal == true
-            let failed = error != nil
+            let failure = error.map { "speech: \(($0 as NSError).domain) \(($0 as NSError).code) \($0.localizedDescription)" }
             Task { @MainActor in
                 guard let self, self.request === request else { return }
                 if let text {
                     self.transcript = text
                     self.onTranscript?(text)
                 }
-                if isFinal || failed { self.end() }
+                if let failure, self.transcript.isEmpty { self.endReason = failure }
+                if isFinal || failure != nil { self.end() }
             }
         }
         capture.start()
@@ -148,10 +177,11 @@ final class InKeyboardDictation {
         onLevel?(Self.level(rms: rms))
     }
 
-    private func captureEnded() {
+    private func captureEnded(reason: String) {
         // Interrupted (a call, Siri, another app's audio) or stopped: finish
         // with what we have rather than lose it.
         guard isActive else { return }
+        if endReason == nil { endReason = "mic: \(reason)" }
         request?.endAudio()
         end()
     }
@@ -159,11 +189,16 @@ final class InKeyboardDictation {
     private func end() {
         guard isActive else { return }
         isActive = false
-        let failedBeforeStart = !hasAudio
+        var failure: String?
+        if !hasAudio {
+            failure = endReason ?? "mic: no audio arrived"
+        } else if transcript.isEmpty, let endReason, endReason.hasPrefix("speech") {
+            failure = endReason
+        }
         capture.stop()
         task = nil
         request = nil
-        onEnded?(failedBeforeStart)
+        onEnded?(failure)
     }
 
     /// Speech sits around -40...-10 dBFS; map that range onto 0...1, the same
@@ -220,11 +255,29 @@ final class WebAudioCapture: NSObject {
     }
 
     func start() {
-        guard isReady, !isCapturing else {
-            onEnded?("not ready")
+        guard !isCapturing else { return }
+        guard isReady else {
+            // The page may still be loading (the keyboard just appeared, or
+            // WebKit restarted). Start as soon as it's ready, within reason.
+            isCapturing = true
+            pendingStart = true
+            readyTimeout = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.pendingStart else { return }
+                    self.pendingStart = false
+                    self.finish(reason: "the hidden web view didn't load")
+                }
+            }
             return
         }
         isCapturing = true
+        beginCapture()
+    }
+
+    private var pendingStart = false
+    private var readyTimeout: Timer?
+
+    private func beginCapture() {
         heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.webView.evaluateJavaScript("captureHeartbeat(); 0") }
         }
@@ -237,6 +290,8 @@ final class WebAudioCapture: NSObject {
 
     func stop() {
         guard isCapturing else { return }
+        pendingStart = false
+        readyTimeout?.invalidate()
         webView.evaluateJavaScript("stopCapture(); 0")
         finish(reason: "stopped")
     }
@@ -249,6 +304,8 @@ final class WebAudioCapture: NSObject {
     }
 
     private func finish(reason: String) {
+        pendingStart = false
+        readyTimeout?.invalidate()
         heartbeat?.invalidate()
         heartbeat = nil
         guard isCapturing else { return }
@@ -261,6 +318,11 @@ final class WebAudioCapture: NSObject {
         switch type {
         case "ready":
             isReady = true
+            if pendingStart {
+                pendingStart = false
+                readyTimeout?.invalidate()
+                beginCapture()
+            }
         case "started":
             onStarted?()
         case "audio":

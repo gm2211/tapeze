@@ -157,7 +157,8 @@ class KeyboardViewController: UIInputViewController {
             model: dictationModel,
             state: keyboardState,
             onDone: { [weak self] in self?.finishDictation() },
-            onCancel: { [weak self] in self?.cancelDictation() }
+            onCancel: { [weak self] in self?.cancelDictation() },
+            onOpenApp: { [weak self] in self?.dictateInApp() }
         ))
         overlay.view.translatesAutoresizingMaskIntoConstraints = false
         overlay.view.backgroundColor = .clear
@@ -190,8 +191,8 @@ class KeyboardViewController: UIInputViewController {
             self.dictationModel.transcript = text
             self.replaceDictatedText(with: text)
         }
-        inKeyboardDictation.onEnded = { [weak self] failedBeforeStart in
-            self?.inKeyboardDictationEnded(failedBeforeStart: failedBeforeStart)
+        inKeyboardDictation.onEnded = { [weak self] failure in
+            self?.inKeyboardDictationEnded(failure: failure)
         }
 
         DictationBridge.observe(DictationBridge.updateNotification) { [weak self] in
@@ -212,7 +213,12 @@ class KeyboardViewController: UIInputViewController {
         } else if inKeyboardDictation.unavailableReason(hasFullAccess: hasFullAccess) == nil {
             startDictationInKeyboard()
         } else {
-            openContainingApp(DictationBridge.dictateURL)
+            // Say why in the keyboard, with the app as the way out, instead
+            // of jumping to the app without warning.
+            showDictationOverlay(waitingForMic: false, pollsApp: false)
+            dictationModel.errorMessage = hasFullAccess
+                ? "Tapeze needs the microphone and Speech Recognition to dictate here (\(InKeyboardDictation.permissionSummary)). Open the app to allow them."
+                : "Turn on Allow Full Access for Tapeze (Settings › General › Keyboard › Keyboards › Tapeze) to dictate without leaving the keyboard."
         }
     }
 
@@ -225,18 +231,26 @@ class KeyboardViewController: UIInputViewController {
         inKeyboardDictation.start()
     }
 
-    private func inKeyboardDictationEnded(failedBeforeStart: Bool) {
+    private func inKeyboardDictationEnded(failure: String?) {
         // Done or discard already tidied up; this is for endings we didn't ask
         // for (an interruption, the recognizer giving up).
         guard isDictatingInKeyboard else { return }
         isDictatingInKeyboard = false
         let typedNothing = dictationTyped.isEmpty
-        hideDictationOverlay()
         endDictationSession()
-        if failedBeforeStart && typedNothing {
-            // The mic never opened here: fall back to the app's mic.
-            openContainingApp(DictationBridge.dictateURL)
+        if let failure, typedNothing {
+            // Stay in the keyboard and say why, rather than jump to the app
+            // without asking. The overlay offers the app as a way out.
+            dictationModel.errorMessage = "Couldn't use the mic here.\n\(failure) (\(InKeyboardDictation.permissionSummary))"
+            dictationModel.isWaitingForMic = false
+            return
         }
+        hideDictationOverlay()
+    }
+
+    private func dictateInApp() {
+        hideDictationOverlay()
+        openContainingApp(DictationBridge.dictateURL)
     }
 
     private func finishDictation() {
@@ -274,7 +288,7 @@ class KeyboardViewController: UIInputViewController {
     /// its text into the field, and let go when it ends.
     private func syncDictation() {
         // The app isn't involved while the keyboard records by itself.
-        guard !isDictatingInKeyboard else { return }
+        guard !isDictatingInKeyboard, dictationModel.errorMessage == nil else { return }
         let status = DictationBridge.readStatus()
 
         if dictationSession == nil {
