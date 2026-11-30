@@ -1176,3 +1176,151 @@ struct SpaceCursorTracker {
         return legDirection > 0 ? 1 : -1
     }
 }
+
+// MARK: - Fingers Sharing the Keyboard
+
+/// What a finger landed on, which decides how its touch is handled.
+enum ActiveBridge: Equatable {
+    case none, backspace, space, zero, enter, toolColumn, emojiPicker
+    /// A touch that does nothing: under the emoji picker's edge, say.
+    case inert
+
+    var landingZone: TouchLanding.Zone {
+        switch self {
+        case .none, .space, .zero: return .typing
+        case .backspace, .enter: return .edgeControl
+        case .toolColumn, .emojiPicker, .inert: return .other
+        }
+    }
+}
+
+/// Where a finger came down, for deciding what a second finger means.
+struct TouchLanding: Equatable {
+    enum Zone: Equatable {
+        /// The letter grid and the bottom row.
+        case typing
+        /// The backspace rail and the return corner. On a split keyboard
+        /// they run down each half's outer edge, under the base of the thumb
+        /// that types on that half.
+        case edgeControl
+        case other
+    }
+
+    var zone: Zone
+    /// Whether it landed on the split keyboard's mirror half.
+    var onMirror: Bool
+}
+
+/// What a finger landing means while another is still down.
+enum TouchRollover {
+    enum Decision: Equatable {
+        /// Type the earlier finger's gesture where it is now, then follow the
+        /// new finger. This is two thumbs rolling over each other.
+        case commitEarlier
+        /// The new contact is not a finger typing; leave the gesture alone.
+        case ignoreNew
+        /// The earlier contact was not a finger typing; forget it without
+        /// acting on it and follow the new finger.
+        case dropEarlier
+    }
+
+    /// Each half of a split keyboard is typed with one thumb, so two contacts
+    /// down at once on the same half are not two thumbs. When one of them is
+    /// on a key and the other on that half's outer edge, the edge contact is
+    /// the base of the thumb or the palm coming down as the thumb stretches
+    /// for the far column: right thumb reaching "a" on the right half, say.
+    /// Read as a rollover it deleted the letter just typed, and the next one.
+    static func decide(isSplit: Bool, earlier: TouchLanding, new: TouchLanding) -> Decision {
+        guard isSplit, earlier.onMirror == new.onMirror else { return .commitEarlier }
+        switch (earlier.zone, new.zone) {
+        case (.typing, .edgeControl): return .ignoreNew
+        case (.edgeControl, .typing): return .dropEarlier
+        default: return .commitEarlier
+        }
+    }
+}
+
+/// Routes per-finger touches into the single logical gesture.
+///
+/// Typing order is touchdown order: when a new finger lands while another
+/// is still down, the earlier gesture is committed where that finger is
+/// now, and the new finger takes over. The earlier finger's later moves
+/// and lift are ignored, so neither tap is lost and the second tap can't
+/// be mistaken for a swipe out of the first key. `TouchRollover` picks out
+/// the contacts that are not a second finger at all.
+struct TouchSequencer<Touch: Hashable> {
+    enum Phase {
+        case began, moved, ended, cancelled
+    }
+
+    enum Step: Equatable {
+        /// Start a gesture at this point (and feed the point as its first sample).
+        case begin(CGPoint)
+        case move(CGPoint)
+        /// Lift: act on the gesture as it stands at this point.
+        case finish(CGPoint)
+        /// Forget the gesture without acting on it.
+        case abandon
+    }
+
+    /// The finger driving the current logical gesture. Other fingers that are
+    /// still down after being superseded are ignored until they lift.
+    private(set) var primary: Touch?
+    private(set) var isActive = false
+    /// Where the driving finger was last seen.
+    private(set) var lastPoint: CGPoint?
+    private var landing = TouchLanding(zone: .other, onMirror: false)
+
+    mutating func handle(
+        _ touch: Touch,
+        phase: Phase,
+        at point: CGPoint,
+        landing newLanding: @autoclosure () -> TouchLanding,
+        isSplit: Bool
+    ) -> [Step] {
+        switch phase {
+        case .began:
+            var steps: [Step] = []
+            let newLanding = newLanding()
+            if isActive {
+                switch TouchRollover.decide(isSplit: isSplit, earlier: landing, new: newLanding) {
+                case .ignoreNew:
+                    return []
+                case .dropEarlier:
+                    steps.append(.abandon)
+                case .commitEarlier:
+                    steps.append(lastPoint.map(Step.finish) ?? .abandon)
+                }
+            }
+            primary = touch
+            isActive = true
+            landing = newLanding
+            lastPoint = point
+            steps.append(.begin(point))
+            return steps
+
+        case .moved:
+            guard touch == primary, isActive else { return [] }
+            lastPoint = point
+            return [.move(point)]
+
+        case .ended:
+            guard touch == primary else { return [] }
+            let wasActive = isActive
+            reset()
+            return wasActive ? [.finish(point)] : []
+
+        case .cancelled:
+            guard touch == primary else { return [] }
+            let wasActive = isActive
+            reset()
+            return wasActive ? [.abandon] : []
+        }
+    }
+
+    private mutating func reset() {
+        primary = nil
+        isActive = false
+        lastPoint = nil
+    }
+}

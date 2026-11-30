@@ -495,5 +495,509 @@ do {
     expect("no Full Access asks for it", r(false), "\(ClipboardPaste.notice(ClipboardPaste.noAccessNotice))")
 }
 
+print("\nSplit keyboard: a palm on the outer edge is not a second thumb")
+
+/// A split (or single) keyboard driven by raw finger events, wired the way
+/// KeyboardView wires it: mirror touches are shifted onto the primary half,
+/// `TouchSequencer` picks the finger that types, the engine reads the stroke.
+/// Keys are `kw` x 72pt with 2pt gaps; the rail and return corner run down
+/// each half's outer edge.
+final class SplitSim {
+    let railOnRight: Bool
+    let kw: CGFloat
+    let rail: CGFloat
+    let gridWidth: CGFloat
+    let gridHeight: CGFloat
+    let primaryGridX: CGFloat
+    let primaryRailX: CGFloat
+    let mirror: SplitMirrorLayout?
+    let engine = GestureEngine()
+    var sequencer = TouchSequencer<Int>()
+    var offsets: [Int: CGFloat] = [:]
+    var bridge: ActiveBridge = .none
+    var text = ""
+
+    init(width: CGFloat, railOnRight: Bool, mode splitMode: SplitKeyboardMode) {
+        let size = sizing(splitMode, width: width)
+        self.railOnRight = railOnRight
+        kw = size.keyWidth
+        rail = size.railWidth
+        gridWidth = size.keyWidth * 3 + 4
+        gridHeight = keyHeight * 3 + 4
+        primaryGridX = railOnRight ? width - gridWidth - 2 - rail : rail + 2
+        primaryRailX = railOnRight ? primaryGridX + gridWidth + 2 : 0
+        mirror = SplitMirrorLayout.make(
+            enabled: size.isSplit, totalWidth: width, keyWidth: size.keyWidth, spacing: 2,
+            primaryGridX: primaryGridX, mainGridWidth: gridWidth, railWidth: rail,
+            primaryRailOnRight: railOnRight
+        )
+        var regions: [GridPosition: CGRect] = [:]
+        for row in 0..<3 {
+            for col in 0..<3 {
+                regions[GridPosition(row: row, col: col)] = CGRect(
+                    x: primaryGridX + CGFloat(col) * (kw + 2), y: CGFloat(row) * (keyHeight + 2),
+                    width: kw, height: keyHeight
+                )
+            }
+        }
+        engine.updateKeyRegions(regions)
+        let letters = KeyboardLayoutData.letterGrid
+        let overlay = KeyboardLayoutData.symbolOverlayGrid
+        let labeled: (GridPosition) -> Set<SwipeDirection> = { pos in
+            var directions = Set(letters[pos.row][pos.col].swipes.keys)
+            if pos == GridPosition(row: 2, col: 0) { directions.insert(.bottomRight) }
+            return directions
+        }
+        engine.labeledDirections = labeled
+        engine.hiddenTargetDirections = { pos in
+            Set(overlay[pos.row][pos.col].swipes.keys).subtracting(labeled(pos))
+        }
+        engine.hiddenTargetMinimumReach = { hiddenSymbolGate }
+    }
+
+    var half: CGFloat { min(kw, keyHeight) / 2 }
+
+    func keyCentre(_ key: GridPosition, onMirror: Bool) -> CGPoint {
+        let gridX = onMirror ? mirror!.gridX : primaryGridX
+        return CGPoint(
+            x: gridX + CGFloat(key.col) * (kw + 2) + kw / 2,
+            y: CGFloat(key.row) * (keyHeight + 2) + keyHeight / 2
+        )
+    }
+
+    /// A spot on the backspace rail of the given half.
+    func railPoint(onMirror: Bool) -> CGPoint {
+        CGPoint(x: (onMirror ? mirror!.railX : primaryRailX) + rail / 2, y: gridHeight * 0.6)
+    }
+
+    /// Mirrors KeyboardView.bridgeAt for the parts this keyboard has.
+    private func classify(_ p: CGPoint) -> ActiveBridge {
+        if p.x >= primaryRailX, p.x <= primaryRailX + rail {
+            return p.y < gridHeight ? .backspace : .enter
+        }
+        if p.x >= primaryGridX, p.x <= primaryGridX + gridWidth, p.y >= gridHeight { return .space }
+        return .none
+    }
+
+    func touch(_ id: Int, _ phase: TouchSequencer<Int>.Phase, _ raw: CGPoint) {
+        let dx: CGFloat
+        switch phase {
+        case .began:
+            dx = mirror?.offset(forX: raw.x) ?? 0
+            offsets[id] = dx
+        case .moved:
+            dx = offsets[id] ?? 0
+        case .ended, .cancelled:
+            dx = offsets.removeValue(forKey: id) ?? 0
+        }
+        let point = CGPoint(x: raw.x + dx, y: raw.y)
+        let landing = TouchLanding(zone: classify(point).landingZone, onMirror: dx != 0)
+        let steps = sequencer.handle(id, phase: phase, at: point, landing: landing, isSplit: mirror != nil)
+        for step in steps {
+            switch step {
+            case .begin(let p):
+                bridge = classify(p)
+                if bridge == .none {
+                    engine.touchBegan(at: p)
+                    engine.touchMoved(to: p)
+                }
+            case .move(let p):
+                if bridge == .none { engine.touchMoved(to: p) }
+            case .finish(let p):
+                switch bridge {
+                case .none:
+                    let result = engine.touchEnded(at: p)
+                    if case .specialSwipe(let special) = result {
+                        if special == .keyboardBackspace, !text.isEmpty { text.removeLast() }
+                        if special == .keyboardSpace { text += " " }
+                    } else if case .none = result {
+                        break
+                    } else {
+                        text += typed(result)
+                    }
+                case .backspace:
+                    if !text.isEmpty { text.removeLast() }
+                case .enter:
+                    text += "\n"
+                case .space:
+                    text += " "
+                default:
+                    break
+                }
+                bridge = .none
+            case .abandon:
+                engine.touchCancelled()
+                bridge = .none
+            }
+        }
+    }
+
+    func down(_ id: Int, _ p: CGPoint) { touch(id, .began, p) }
+    func up(_ id: Int, _ p: CGPoint) { touch(id, .ended, p) }
+
+    func tap(_ id: Int, _ key: GridPosition, onMirror: Bool) {
+        let c = keyCentre(key, onMirror: onMirror)
+        down(id, c)
+        up(id, c)
+    }
+
+    /// Points every 4pt along a stroke whose heading turns evenly from
+    /// `degrees - curl` to `degrees + curl` (0 = right, counter-clockwise).
+    func path(from start: CGPoint, degrees: Double, length: CGFloat, curl: Double = 0) -> [CGPoint] {
+        var points: [CGPoint] = []
+        var p = start
+        var travelled: CGFloat = 0
+        while travelled < length {
+            let step = min(4, length - travelled)
+            let progress = Double((travelled + step / 2) / max(length, 1))
+            let heading = (degrees - curl + 2 * curl * progress) * .pi / 180
+            p = CGPoint(x: p.x + CGFloat(cos(heading)) * step, y: p.y - CGFloat(sin(heading)) * step)
+            points.append(p)
+            travelled += step
+        }
+        return points
+    }
+
+    func swipe(
+        _ id: Int, _ key: GridPosition, degrees: Double, length: CGFloat,
+        offset: CGPoint = .zero, curl: Double = 0, onMirror: Bool
+    ) {
+        let c = keyCentre(key, onMirror: onMirror)
+        let start = CGPoint(x: c.x + offset.x, y: c.y + offset.y)
+        let points = path(from: start, degrees: degrees, length: length, curl: curl)
+        down(id, start)
+        for p in points.dropLast() { touch(id, .moved, p) }
+        up(id, points.last ?? start)
+    }
+}
+
+let aKey = GridPosition(row: 0, col: 0)
+let nKey = GridPosition(row: 0, col: 1)
+
+do {
+    typealias Zone = TouchLanding.Zone
+    func decide(_ split: Bool, _ a: Zone, _ aMirror: Bool, _ b: Zone, _ bMirror: Bool) -> String {
+        "\(TouchRollover.decide(isSplit: split, earlier: TouchLanding(zone: a, onMirror: aMirror), new: TouchLanding(zone: b, onMirror: bMirror)))"
+    }
+    expect("split: edge contact while a key is held on the same half is ignored", decide(true, .typing, true, .edgeControl, true), "ignoreNew")
+    expect("split: key touch drops an edge contact resting on the same half", decide(true, .edgeControl, false, .typing, false), "dropEarlier")
+    expect("split: backspace on one half rolls over to a key on the other", decide(true, .edgeControl, true, .typing, false), "commitEarlier")
+    expect("split: key on one half rolls over to backspace on the other", decide(true, .typing, false, .edgeControl, true), "commitEarlier")
+    expect("split: two keys on one half still roll over", decide(true, .typing, false, .typing, false), "commitEarlier")
+    expect("single keyboard: key rolls over to backspace", decide(false, .typing, false, .edgeControl, false), "commitEarlier")
+    expect("single keyboard: backspace rolls over to a key", decide(false, .edgeControl, false, .typing, false), "commitEarlier")
+}
+
+let splitConfigs: [(name: String, width: CGFloat, mode: SplitKeyboardMode)] = [
+    ("unfolded upright 669pt", 669, .always),
+    ("wide 1000pt", 1000, .wideScreens),
+    ("squeezed phone 393pt", 393, .always),
+]
+
+for config in splitConfigs {
+    for railOnRight in [true, false] {
+        for onMirror in [false, true] {
+            // The primary half is on the right when its rail is.
+            let side = (railOnRight != onMirror) ? "right" : "left"
+            let name = "\(config.name), \(side) half (\(onMirror ? "mirror" : "primary"))"
+            func sim() -> SplitSim { SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode) }
+
+            // The reported bug: "original" on one half. Reaching for "a" brings
+            // the base of the thumb down on the rail; it is still there when
+            // the thumb lands on "n" for "l", and it touches again as the
+            // thumb curls down. Read as rollovers that typed "in".
+            do {
+                let k = sim()
+                let palm = k.railPoint(onMirror: onMirror)
+                k.tap(1, iKey, onMirror: onMirror)
+                k.tap(2, nKey, onMirror: onMirror)
+                let a = k.keyCentre(aKey, onMirror: onMirror)
+                k.down(3, a)
+                k.down(4, palm)
+                k.up(3, a)
+                let n = k.keyCentre(nKey, onMirror: onMirror)
+                let lStroke = k.path(from: n, degrees: 270, length: k.half)
+                k.down(5, n)
+                k.up(4, palm)
+                k.touch(5, .moved, lStroke[0])
+                k.touch(5, .moved, lStroke[1])
+                k.down(6, palm)
+                for p in lStroke.dropFirst(2).dropLast() { k.touch(5, .moved, p) }
+                k.up(5, lStroke[lStroke.count - 1])
+                k.up(6, palm)
+                expect("\(name): \"inal\" with the palm brushing the rail", k.text, "inal")
+            }
+
+            // The palm lands first, then the thumb: nothing typed is deleted.
+            do {
+                let k = sim()
+                let palm = k.railPoint(onMirror: onMirror)
+                k.tap(1, iKey, onMirror: onMirror)
+                k.tap(2, nKey, onMirror: onMirror)
+                k.down(3, palm)
+                let a = k.keyCentre(aKey, onMirror: onMirror)
+                k.down(4, a)
+                k.up(4, a)
+                k.up(3, palm)
+                k.swipe(5, nKey, degrees: 270, length: k.half, onMirror: onMirror)
+                expect("\(name): palm down before the thumb deletes nothing", k.text, "inal")
+            }
+
+            // The palm lands in the return corner instead of on the rail.
+            do {
+                let k = sim()
+                let railX = onMirror ? k.mirror!.railX : k.primaryRailX
+                let corner = CGPoint(x: railX + k.rail / 2, y: k.gridHeight + 30)
+                let a = k.keyCentre(aKey, onMirror: onMirror)
+                k.down(1, a)
+                k.down(2, corner)
+                k.up(1, a)
+                k.up(2, corner)
+                expect("\(name): palm on the return corner adds no newline", k.text, "a")
+            }
+
+            // Backspace and return still work on their own.
+            do {
+                let k = sim()
+                k.tap(1, aKey, onMirror: onMirror)
+                k.tap(2, nKey, onMirror: onMirror)
+                let railSpot = k.railPoint(onMirror: onMirror)
+                k.down(3, railSpot)
+                k.up(3, railSpot)
+                expect("\(name): a rail tap on its own deletes one letter", k.text, "a")
+            }
+
+            // Two thumbs: backspace held on this half, a key on the other.
+            do {
+                let k = sim()
+                k.tap(1, aKey, onMirror: onMirror)
+                k.tap(2, nKey, onMirror: onMirror)
+                let railSpot = k.railPoint(onMirror: onMirror)
+                let other = k.keyCentre(iKey, onMirror: !onMirror)
+                k.down(3, railSpot)
+                k.down(4, other)
+                k.up(3, railSpot)
+                k.up(4, other)
+                expect("\(name): backspace rolls over to the other half's key", k.text, "ai")
+            }
+        }
+    }
+}
+
+do {
+    // One keyboard is typed with both thumbs, so the same contacts are a
+    // real rollover there: the letter, then the backspace.
+    let k = SplitSim(width: 393, railOnRight: true, mode: .off)
+    k.tap(1, nKey, onMirror: false)
+    let a = k.keyCentre(aKey, onMirror: false)
+    let railSpot = k.railPoint(onMirror: false)
+    k.down(2, a)
+    k.down(3, railSpot)
+    k.up(2, a)
+    k.up(3, railSpot)
+    expect("single keyboard: key then backspace rollover still deletes", k.text, "n")
+}
+
+print("\nSplit keyboard: every key and direction types the same on both halves")
+for config in splitConfigs {
+    for railOnRight in [true, false] {
+        let name = "\(config.name), rail \(railOnRight ? "right" : "left")"
+        func run(onMirror: Bool, _ body: (SplitSim) -> Void) -> String {
+            let k = SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode)
+            k.text = "#"
+            body(k)
+            return k.text
+        }
+        let probe = SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode)
+        let hs = probe.half
+        let kw = probe.kw
+        let touchdowns: [CGPoint] = [
+            .zero,
+            CGPoint(x: -kw * 0.3, y: -keyHeight * 0.3), CGPoint(x: kw * 0.3, y: -keyHeight * 0.3),
+            CGPoint(x: -kw * 0.3, y: keyHeight * 0.3), CGPoint(x: kw * 0.3, y: keyHeight * 0.3),
+        ]
+
+        var differs: [String] = []
+        var lost: [String] = []
+        var strokes = 0
+        for row in 0..<3 {
+            for col in 0..<3 {
+                let key = GridPosition(row: row, col: col)
+                for degrees in stride(from: 0.0, to: 360, by: 15) {
+                    for length in [4, hs * 0.65, hs, hs * 1.5] {
+                        for curl in [0.0, -20, 20] {
+                            for offset in touchdowns {
+                                let strokeOn: (Bool) -> String = { onMirror in
+                                    run(onMirror: onMirror) {
+                                        $0.swipe(1, key, degrees: degrees, length: length, offset: offset, curl: curl, onMirror: onMirror)
+                                    }
+                                }
+                                let primary = strokeOn(false)
+                                let mirrored = strokeOn(true)
+                                strokes += 1
+                                let label = "r\(row)c\(col) \(Int(degrees))° \(Int(length))pt curl \(Int(curl)) from (\(Int(offset.x)),\(Int(offset.y)))"
+                                if primary != mirrored { differs.append("\(label): \(primary) vs \(mirrored)") }
+                                // Every stroke that starts on a key types exactly one
+                                // character and never removes one.
+                                if !primary.hasPrefix("#") || primary.count != 2 { lost.append("\(label): \"\(primary)\"") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        expect("\(name): \(strokes) strokes type the same on both halves", differs.prefix(5).joined(separator: "; "), "")
+        expect("\(name): every stroke types one character, none deletes", lost.prefix(5).joined(separator: "; "), "")
+
+        // Each labeled letter, swiped straight and with the curl a thumb
+        // gives it either way, on both halves.
+        var wrong: [String] = []
+        let letters = KeyboardLayoutData.letterGrid
+        for row in 0..<3 {
+            for col in 0..<3 {
+                let key = GridPosition(row: row, col: col)
+                for onMirror in [false, true] {
+                    let tapped = run(onMirror: onMirror) { $0.tap(1, key, onMirror: onMirror) }
+                    if tapped != "#" + letters[row][col].tap { wrong.append("tap \(letters[row][col].tap) on \(onMirror ? "mirror" : "primary"): \(tapped)") }
+                    for (direction, char) in letters[row][col].swipes {
+                        for curl in [0.0, -20, 20] {
+                            // At least 22pt: narrow keys still need a real flick.
+                            for length in [max(hs * 0.65, 22), hs, hs * 1.5] {
+                                let got = run(onMirror: onMirror) {
+                                    $0.swipe(1, key, degrees: direction.angle * 180 / .pi, length: length, curl: curl, onMirror: onMirror)
+                                }
+                                if got != "#" + char {
+                                    wrong.append("\(char) curl \(Int(curl)) \(Int(length))pt on \(onMirror ? "mirror" : "primary"): \(got)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        expect("\(name): every letter types itself on both halves", wrong.prefix(5).joined(separator: "; "), "")
+
+        // Touchdowns across the whole mirror half land on the same part of
+        // the primary half: grid on grid, rail on rail.
+        if let mirror = probe.mirror {
+            var misplaced: [String] = []
+            var x = mirror.minX
+            while x <= mirror.maxX {
+                let mapped = x + mirror.offset(forX: x)
+                let onMirrorGrid = x >= mirror.gridX && x <= mirror.gridX + probe.gridWidth
+                let onMirrorRail = x >= mirror.railX && x <= mirror.railX + probe.rail
+                if onMirrorGrid, abs((mapped - probe.primaryGridX) - (x - mirror.gridX)) > 0.001 {
+                    misplaced.append("grid x \(x) -> \(mapped)")
+                }
+                if onMirrorRail, abs((mapped - probe.primaryRailX) - (x - mirror.railX)) > 0.001 {
+                    misplaced.append("rail x \(x) -> \(mapped)")
+                }
+                x += 0.5
+            }
+            expect("\(name): mirror touchdowns map onto the same spot of the primary half", misplaced.prefix(5).joined(separator: "; "), "")
+        } else {
+            expect("\(name): layout splits", "single", "split")
+        }
+    }
+}
+
+print("\nGesture engine reads left and right the same")
+do {
+    func bareEngine() -> GestureEngine {
+        let engine = GestureEngine()
+        var regions: [GridPosition: CGRect] = [:]
+        for row in 0..<3 {
+            for col in 0..<3 {
+                regions[GridPosition(row: row, col: col)] = CGRect(
+                    x: CGFloat(col) * keyWidth, y: CGFloat(row) * keyHeight, width: keyWidth, height: keyHeight
+                )
+            }
+        }
+        engine.updateKeyRegions(regions)
+        return engine
+    }
+    func flip(_ direction: SwipeDirection) -> SwipeDirection {
+        switch direction {
+        case .topLeft: return .topRight
+        case .topRight: return .topLeft
+        case .left: return .right
+        case .right: return .left
+        case .bottomLeft: return .bottomRight
+        case .bottomRight: return .bottomLeft
+        case .top, .bottom: return direction
+        }
+    }
+    /// The result, described as seen in a mirror when `flipped`.
+    func describe(_ result: GestureResult, flipped: Bool) -> String {
+        func k(_ pos: GridPosition) -> String { "r\(pos.row)c\(flipped ? 2 - pos.col : pos.col)" }
+        func d(_ direction: SwipeDirection) -> String { "\(flipped ? flip(direction) : direction)" }
+        switch result {
+        case .tap(let pos): return "tap \(k(pos))"
+        case .swipe(let pos, let direction, _): return "swipe \(k(pos)) \(d(direction))"
+        case .swipeBack(let pos, let direction, _): return "back \(k(pos)) \(d(direction))"
+        case .circle(let pos): return "circle \(k(pos))"
+        case .specialSwipe(let special): return "special \(special)"
+        case .none: return "none"
+        }
+    }
+
+    var asymmetric: [String] = []
+    var special: [String] = []
+    var count = 0
+    for row in 0..<3 {
+        for col in 0..<3 {
+            for degrees in stride(from: 0.0, to: 360, by: 5) {
+                for length in [4, halfSide * 0.65, halfSide, halfSide * 1.5, keyHeight * 2] {
+                    for offset in [CGPoint.zero, CGPoint(x: -20, y: -18), CGPoint(x: 20, y: 18), CGPoint(x: -20, y: 18)] {
+                        let here = stroke(
+                            on: GridPosition(row: row, col: col), degrees: degrees, length: length,
+                            offset: offset, engine: bareEngine()
+                        )
+                        let there = stroke(
+                            on: GridPosition(row: row, col: 2 - col), degrees: 180 - degrees, length: length,
+                            offset: CGPoint(x: -offset.x, y: offset.y), engine: bareEngine()
+                        )
+                        count += 1
+                        let a = describe(here, flipped: false)
+                        let b = describe(there, flipped: true)
+                        let label = "r\(row)c\(col) \(Int(degrees))° \(Int(length))pt from (\(Int(offset.x)),\(Int(offset.y)))"
+                        if a != b { asymmetric.append("\(label): \(a) vs \(b)") }
+                        // Up to two keys of travel is a letter, never the
+                        // three-key space or backspace stroke.
+                        if a.hasPrefix("special") || a == "none" { special.append("\(label): \(a)") }
+                    }
+                }
+            }
+        }
+    }
+    expect("\(count) strokes read the same mirrored left to right", asymmetric.prefix(5).joined(separator: "; "), "")
+    expect("no stroke of up to two keys is a space or backspace", special.prefix(5).joined(separator: "; "), "")
+
+    // A ring drawn either way round is the key's capital.
+    var rings: [String] = []
+    for row in 0..<3 {
+        for col in 0..<3 {
+            for clockwise in [true, false] {
+                let engine = bareEngine()
+                let centre = CGPoint(x: CGFloat(col) * keyWidth + keyWidth / 2, y: CGFloat(row) * keyHeight + keyHeight / 2)
+                let radius: CGFloat = 16
+                func ringPoint(_ step: Int) -> CGPoint {
+                    let turn = Double(step) / 24 * 2 * .pi * (clockwise ? 1 : -1)
+                    // Touch down at the ring's left-most point.
+                    return CGPoint(
+                        x: centre.x - radius * CGFloat(cos(turn)),
+                        y: centre.y - radius * CGFloat(sin(turn))
+                    )
+                }
+                engine.touchBegan(at: ringPoint(0))
+                for step in 1..<24 { engine.touchMoved(to: ringPoint(step)) }
+                let result = describe(engine.touchEnded(at: ringPoint(24)), flipped: false)
+                if result != "circle r\(row)c\(col)" { rings.append("r\(row)c\(col) \(clockwise ? "cw" : "ccw"): \(result)") }
+            }
+        }
+    }
+    expect("a ring either way round is a circle on every key", rings.joined(separator: "; "), "")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
