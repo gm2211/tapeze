@@ -25,10 +25,10 @@ final class DictationOverlayModel: ObservableObject {
     }
 }
 
-/// Dims the keyboard and shows one rounded panel: the words so far on top,
-/// fading in at the end, and a row with discard, a dotted live waveform,
-/// stop, and send. Tapping outside the panel also stops, so the next tap
-/// gets you straight back to typing.
+/// A slim strip across the top of the keyboard while dictating: discard on
+/// the left, the newest words over a small live waveform, done on the right.
+/// The keys stay usable underneath; typing one keeps the mic on and the
+/// next words follow what you typed.
 struct DictationOverlayView: View {
     @ObservedObject var model: DictationOverlayModel
     @ObservedObject var state: KeyboardState
@@ -36,108 +36,70 @@ struct DictationOverlayView: View {
     let onDone: () -> Void
     /// Stop listening and throw the text away.
     let onCancel: () -> Void
-    /// Stop, keep the text, and press return (sends in most chat apps).
-    let onSend: () -> Void
     /// Dictate through the Tapeze app instead.
     let onOpenApp: () -> Void
 
     static let accent = Color(red: 0.76, green: 0.40, blue: 0.29)
 
     var body: some View {
-        GeometryReader { geo in
-            let compact = geo.size.height < 220
-            ZStack {
-                state.theme.keyboardBackground.opacity(0.82)
-                    .background(.ultraThinMaterial)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: onDone)
-
-                panel(compact: compact)
-                    .padding(.horizontal, 10)
-                    .frame(maxHeight: .infinity, alignment: .center)
-            }
-        }
-    }
-
-    private func panel(compact: Bool) -> some View {
-        let button: CGFloat = compact ? 40 : 50
-        return VStack(alignment: .leading, spacing: compact ? 10 : 18) {
+        HStack(spacing: 8) {
+            CircleButton(systemName: "xmark", label: "discard",
+                         fill: Color.primary.opacity(0.10), foreground: .primary,
+                         diameter: 40, action: onCancel)
             if let error = model.errorMessage {
                 Text(error)
-                    .font(.system(size: compact ? 13 : 15))
+                    .font(.system(size: 12))
                     .foregroundColor(.secondary)
-                    .lineLimit(4)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                CircleButton(systemName: "arrow.up.forward.app", label: "dictate in the Tapeze app",
+                             fill: Self.accent, foreground: .white,
+                             diameter: 40, action: onOpenApp)
             } else {
-                caption(compact: compact)
-            }
-
-            HStack(spacing: compact ? 8 : 10) {
-                CircleButton(systemName: "xmark", label: "discard",
-                             fill: Color.primary.opacity(0.10), foreground: .primary,
-                             diameter: button, action: onCancel)
-                if model.errorMessage == nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(captionText)
+                        .font(.system(size: 15))
+                        .foregroundColor(model.transcript.isEmpty ? .secondary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .black, location: 0),
+                                    .init(color: .black, location: 0.75),
+                                    .init(color: .black.opacity(0.2), location: 1),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
                     DotWaveform(levels: model.levels)
-                        .frame(height: button * 0.7)
-                        .frame(maxWidth: .infinity)
-                    CircleButton(systemName: "stop.fill", label: "stop",
-                                 fill: Color.primary.opacity(0.10), foreground: .primary,
-                                 diameter: button, action: onDone)
-                    CircleButton(systemName: "arrow.up", label: "send",
-                                 fill: Self.accent, foreground: .white,
-                                 diameter: button, action: onSend)
-                } else {
-                    Spacer()
-                    CircleButton(systemName: "arrow.up.forward.app", label: "dictate in the Tapeze app",
-                                 fill: Self.accent, foreground: .white,
-                                 diameter: button, action: onOpenApp)
+                        .frame(height: 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .allowsHitTesting(false)
+                CircleButton(systemName: "checkmark", label: "done",
+                             fill: Self.accent, foreground: .white,
+                             diameter: 40, action: onDone)
             }
         }
-        .padding(.horizontal, compact ? 10 : 12)
-        .padding(.top, compact ? 12 : 18)
-        .padding(.bottom, compact ? 10 : 12)
+        .padding(.horizontal, 6)
+        .frame(height: 52)
         .background(
-            RoundedRectangle(cornerRadius: compact ? 24 : 30, style: .continuous)
-                .fill(Color.primary.opacity(0.07))
-                .overlay(
-                    RoundedRectangle(cornerRadius: compact ? 24 : 30, style: .continuous)
-                        .stroke(Color.primary.opacity(0.10), lineWidth: 1)
-                )
+            Capsule(style: .continuous)
+                .fill(state.theme.commandBackground)
+                .overlay(Capsule(style: .continuous).stroke(Color.primary.opacity(0.10), lineWidth: 1))
         )
-        // Taps on the panel's empty space shouldn't fall through and stop.
-        .contentShape(Rectangle())
-        .onTapGesture {}
-    }
-
-    /// One line, newest words visible, with the last few fading in.
-    private func caption(compact: Bool) -> some View {
-        Text(captionText)
-            .font(.system(size: compact ? 18 : 21))
-            .foregroundColor(.secondary)
-            .lineLimit(1)
-            .truncationMode(.head)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 6)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.72),
-                        .init(color: .black.opacity(0.15), location: 1),
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .animation(.easeOut(duration: 0.15), value: captionText)
-            .allowsHitTesting(false)
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var captionText: String {
         if model.isWaitingForMic { return "Starting the mic…" }
-        return model.transcript.isEmpty ? "Listening…" : model.transcript
+        return model.transcript.isEmpty ? "Listening… keep typing whenever" : model.transcript
     }
 }
 

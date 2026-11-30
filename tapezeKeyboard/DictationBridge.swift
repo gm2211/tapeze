@@ -127,6 +127,23 @@ enum DictationBridge {
         return " "
     }
 
+    /// True when text dictated after `before` lands mid-sentence: there's
+    /// text, and it doesn't end a sentence or a line.
+    static func continuesSentence(after before: String?) -> Bool {
+        guard let trimmed = before?.trimmingCharacters(in: .whitespaces), let last = trimmed.last else { return false }
+        return !".!?\n:;".contains(last)
+    }
+
+    /// "Hello there" → "hello there", leaving "I", "I'm" and acronyms alone.
+    static func lowercasingFirstWord(_ text: String) -> String {
+        guard let first = text.first, first.isUppercase else { return text }
+        let word = text.prefix { !$0.isWhitespace }
+        let rest = word.dropFirst()
+        if word == "I" || word.hasPrefix("I'") || word.hasPrefix("I’") { return text }
+        if let second = rest.first, second.isUppercase { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
     /// How to turn `old` into `new` in a text field with only backspace and
     /// insert: how many characters to delete, then what to type.
     static func edit(from old: String, to new: String) -> (delete: Int, insert: String) {
