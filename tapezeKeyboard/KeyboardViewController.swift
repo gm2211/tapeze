@@ -155,6 +155,11 @@ class KeyboardViewController: UIInputViewController {
         )
     }
 
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        inKeyboardDictation.releaseIdleResources()
+    }
+
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
@@ -448,6 +453,7 @@ class KeyboardViewController: UIInputViewController {
         if dictationSession != nil || dictationModel.isVisible {
             finishDictation()
         }
+        inKeyboardDictation.releaseIdleResources()
         isOnScreen = false
         super.viewWillDisappear(animated)
     }

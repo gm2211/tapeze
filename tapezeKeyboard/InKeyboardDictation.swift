@@ -64,7 +64,8 @@ final class InKeyboardDictation {
               AVAudioSession.sharedInstance().recordPermission == .granted,
               SFSpeechRecognizer.authorizationStatus() == .authorized
         else { return .needsPermission }
-        guard capture.isReady, let recognizer = currentRecognizer(), recognizer.isAvailable
+        // The capture page loads on the first tap, so it needn't be ready yet.
+        guard let recognizer = currentRecognizer(), recognizer.isAvailable
         else { return .notNow }
         return nil
     }
@@ -117,6 +118,13 @@ final class InKeyboardDictation {
     func tearDown() {
         cancel()
         capture.tearDown()
+    }
+
+    /// Frees the capture web view while not dictating, e.g. when the
+    /// keyboard goes off screen or memory runs low.
+    func releaseIdleResources() {
+        guard !isActive else { return }
+        capture.release()
     }
 
     // MARK: Private
@@ -191,42 +199,53 @@ final class WebAudioCapture: NSObject {
 
     private(set) var isReady = false
     private(set) var isCapturing = false
-    private let webView: WKWebView
+    /// Created on the first mic tap, not when the keyboard loads: a web view
+    /// costs the keyboard's tight memory budget and starts a WebKit process,
+    /// and most keyboard launches never dictate. Released again when the
+    /// keyboard goes away.
+    private var webView: WKWebView?
+    private weak var host: UIView?
+    /// A start asked for before the page finished loading.
+    private var startWhenReady = false
+    private var readyTimeout: Timer?
     private var heartbeat: Timer?
+    /// How long a first tap waits for the page before giving up, so the
+    /// keyboard can fall back to the app's mic.
+    private static let loadTimeout: TimeInterval = 4
 
-    override init() {
-        let configuration = WKWebViewConfiguration()
-        configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = []
-        configuration.websiteDataStore = .nonPersistent()
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
-        super.init()
-        configuration.userContentController.add(WeakMessageHandler(self), name: "capture")
-        webView.uiDelegate = self
-        webView.navigationDelegate = self
-        webView.alpha = 0.01
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.isUserInteractionEnabled = false
-        webView.accessibilityElementsHidden = true
-    }
-
+    /// Remembers where the web view goes once it is needed. WebKit only
+    /// captures from a web view that's in a window.
     func attach(to view: UIView) {
-        guard webView.superview == nil else { return }
-        view.addSubview(webView)
-        view.sendSubviewToBack(webView)
-        // An https base URL makes a secure context, which getUserMedia needs.
-        webView.loadHTMLString(Self.page, baseURL: Self.baseURL)
+        host = view
     }
 
     func start() {
-        guard isReady, !isCapturing else {
+        guard !isCapturing, !startWhenReady else { return }
+        if isReady, webView != nil {
+            begin()
+            return
+        }
+        guard loadIfNeeded() else {
             onEnded?("not ready")
             return
         }
+        startWhenReady = true
+        readyTimeout?.invalidate()
+        readyTimeout = Timer.scheduledTimer(withTimeInterval: Self.loadTimeout, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.startWhenReady else { return }
+                self.startWhenReady = false
+                self.release()
+                self.onEnded?("not ready")
+            }
+        }
+    }
+
+    private func begin() {
+        guard let webView else { return }
         isCapturing = true
         heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.webView.evaluateJavaScript("captureHeartbeat(); 0") }
+            Task { @MainActor in self?.webView?.evaluateJavaScript("captureHeartbeat(); 0") }
         }
         webView.evaluateJavaScript("startCapture(); 0") { [weak self] _, error in
             if let error {
@@ -235,17 +254,56 @@ final class WebAudioCapture: NSObject {
         }
     }
 
+    /// Builds the web view and loads the capture page, if not done yet.
+    private func loadIfNeeded() -> Bool {
+        if webView != nil { return true }
+        guard let host else { return false }
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(WeakMessageHandler(self), name: "capture")
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+        webView.uiDelegate = self
+        webView.navigationDelegate = self
+        webView.alpha = 0.01
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.isUserInteractionEnabled = false
+        webView.accessibilityElementsHidden = true
+        host.addSubview(webView)
+        host.sendSubviewToBack(webView)
+        self.webView = webView
+        isReady = false
+        // An https base URL makes a secure context, which getUserMedia needs.
+        webView.loadHTMLString(Self.page, baseURL: Self.baseURL)
+        return true
+    }
+
     func stop() {
+        if startWhenReady {
+            startWhenReady = false
+            readyTimeout?.invalidate()
+            readyTimeout = nil
+        }
         guard isCapturing else { return }
-        webView.evaluateJavaScript("stopCapture(); 0")
+        webView?.evaluateJavaScript("stopCapture(); 0")
         finish(reason: "stopped")
     }
 
-    func tearDown() {
+    /// Stops any capture and frees the web view. The next start loads it again.
+    func release() {
         stop()
+        guard let webView else { return }
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "capture")
         webView.removeFromSuperview()
+        self.webView = nil
+        isReady = false
+    }
+
+    func tearDown() {
+        release()
     }
 
     private func finish(reason: String) {
@@ -261,6 +319,12 @@ final class WebAudioCapture: NSObject {
         switch type {
         case "ready":
             isReady = true
+            readyTimeout?.invalidate()
+            readyTimeout = nil
+            if startWhenReady {
+                startWhenReady = false
+                begin()
+            }
         case "started":
             onStarted?()
         case "audio":
@@ -371,9 +435,12 @@ extension WebAudioCapture: WKUIDelegate, WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        isReady = false
+        // Don't reload straight away: if iOS killed WebKit for memory, a
+        // reload would only start it again. The next mic tap loads it.
+        let waitingToStart = startWhenReady
+        release()
         finish(reason: "web content process terminated")
-        webView.loadHTMLString(Self.page, baseURL: Self.baseURL)
+        if waitingToStart { onEnded?("not ready") }
     }
 }
 
