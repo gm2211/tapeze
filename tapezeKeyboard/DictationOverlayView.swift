@@ -7,8 +7,10 @@ final class DictationOverlayModel: ObservableObject {
     /// Recent input levels, oldest first, for the waveform.
     @Published var levels: [CGFloat] = Array(repeating: 0, count: DictationOverlayModel.barCount)
     @Published var isWaitingForMic = false
+    /// Set when in-keyboard dictation couldn't start; says why.
+    @Published var errorMessage: String?
 
-    static let barCount = 21
+    static let barCount = 36
 
     func push(level: Float) {
         levels.removeFirst()
@@ -19,17 +21,27 @@ final class DictationOverlayModel: ObservableObject {
         transcript = ""
         levels = Array(repeating: 0, count: Self.barCount)
         isWaitingForMic = false
+        errorMessage = nil
     }
 }
 
-/// Dims the keyboard in place and shows a live waveform, the words so far, and
-/// discard / done buttons. Tapping anywhere else also finishes, so the next
-/// tap gets you straight back to typing.
+/// Dims the keyboard and shows one rounded panel: the words so far on top,
+/// fading in at the end, and a row with discard, a dotted live waveform,
+/// stop, and send. Tapping outside the panel also stops, so the next tap
+/// gets you straight back to typing.
 struct DictationOverlayView: View {
     @ObservedObject var model: DictationOverlayModel
     @ObservedObject var state: KeyboardState
+    /// Stop listening and keep the text.
     let onDone: () -> Void
+    /// Stop listening and throw the text away.
     let onCancel: () -> Void
+    /// Stop, keep the text, and press return (sends in most chat apps).
+    let onSend: () -> Void
+    /// Dictate through the Tapeze app instead.
+    let onOpenApp: () -> Void
+
+    static let accent = Color(red: 0.76, green: 0.40, blue: 0.29)
 
     var body: some View {
         GeometryReader { geo in
@@ -40,74 +52,121 @@ struct DictationOverlayView: View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onDone)
 
-                VStack(spacing: compact ? 8 : 14) {
-                    Waveform(levels: model.levels, color: state.theme.specialTextColor)
-                        .frame(height: compact ? 30 : 46)
-
-                    Text(caption)
-                        .font(.system(size: compact ? 15 : 17))
-                        .foregroundColor(model.transcript.isEmpty ? .secondary : state.theme.specialTextColor)
-                        .lineLimit(2)
-                        .truncationMode(.head)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                        .allowsHitTesting(false)
-
-                    HStack(spacing: compact ? 28 : 40) {
-                        RoundButton(
-                            systemName: "xmark",
-                            label: "discard",
-                            fill: state.theme.commandBackground,
-                            foreground: state.theme.specialTextColor.opacity(0.85),
-                            diameter: compact ? 44 : 56,
-                            action: onCancel
-                        )
-                        RoundButton(
-                            systemName: "stop.fill",
-                            label: "done",
-                            fill: state.theme.specialTextColor,
-                            foreground: state.theme.keyboardBackground,
-                            diameter: compact ? 44 : 56,
-                            action: onDone
-                        )
-                    }
-                }
+                panel(compact: compact)
+                    .padding(.horizontal, 10)
+                    .frame(maxHeight: .infinity, alignment: .center)
             }
         }
     }
 
-    private var caption: String {
+    private func panel(compact: Bool) -> some View {
+        let button: CGFloat = compact ? 40 : 50
+        return VStack(alignment: .leading, spacing: compact ? 10 : 18) {
+            if let error = model.errorMessage {
+                Text(error)
+                    .font(.system(size: compact ? 13 : 15))
+                    .foregroundColor(.secondary)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                caption(compact: compact)
+            }
+
+            HStack(spacing: compact ? 8 : 10) {
+                CircleButton(systemName: "xmark", label: "discard",
+                             fill: Color.primary.opacity(0.10), foreground: .primary,
+                             diameter: button, action: onCancel)
+                if model.errorMessage == nil {
+                    DotWaveform(levels: model.levels)
+                        .frame(height: button * 0.7)
+                        .frame(maxWidth: .infinity)
+                    CircleButton(systemName: "stop.fill", label: "stop",
+                                 fill: Color.primary.opacity(0.10), foreground: .primary,
+                                 diameter: button, action: onDone)
+                    CircleButton(systemName: "arrow.up", label: "send",
+                                 fill: Self.accent, foreground: .white,
+                                 diameter: button, action: onSend)
+                } else {
+                    Spacer()
+                    CircleButton(systemName: "arrow.up.forward.app", label: "dictate in the Tapeze app",
+                                 fill: Self.accent, foreground: .white,
+                                 diameter: button, action: onOpenApp)
+                }
+            }
+        }
+        .padding(.horizontal, compact ? 10 : 12)
+        .padding(.top, compact ? 12 : 18)
+        .padding(.bottom, compact ? 10 : 12)
+        .background(
+            RoundedRectangle(cornerRadius: compact ? 24 : 30, style: .continuous)
+                .fill(Color.primary.opacity(0.07))
+                .overlay(
+                    RoundedRectangle(cornerRadius: compact ? 24 : 30, style: .continuous)
+                        .stroke(Color.primary.opacity(0.10), lineWidth: 1)
+                )
+        )
+        // Taps on the panel's empty space shouldn't fall through and stop.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+
+    /// One line, newest words visible, with the last few fading in.
+    private func caption(compact: Bool) -> some View {
+        Text(captionText)
+            .font(.system(size: compact ? 18 : 21))
+            .foregroundColor(.secondary)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 6)
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: 0.72),
+                        .init(color: .black.opacity(0.15), location: 1),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .animation(.easeOut(duration: 0.15), value: captionText)
+            .allowsHitTesting(false)
+    }
+
+    private var captionText: String {
         if model.isWaitingForMic { return "Starting the mic…" }
         return model.transcript.isEmpty ? "Listening…" : model.transcript
     }
 }
 
-private struct Waveform: View {
+/// Quiet moments are dots; sound rises into bars. Newest on the right.
+private struct DotWaveform: View {
     let levels: [CGFloat]
-    let color: Color
 
     var body: some View {
         GeometryReader { geo in
             let count = CGFloat(levels.count)
-            let barWidth = min(5, geo.size.width / (count * 2))
-            HStack(alignment: .center, spacing: barWidth) {
-                ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
-                    // Taper the ends so it reads as a wave, not a bar chart.
-                    let position = CGFloat(index) / max(count - 1, 1)
-                    let taper = 0.35 + 0.65 * sin(position * .pi)
+            let spacing: CGFloat = 3.5
+            let width = max(2.5, min(4, (geo.size.width - spacing * (count - 1)) / count))
+            HStack(alignment: .center, spacing: spacing) {
+                ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                    let height = level < 0.12 ? width : max(width * 2.5, geo.size.height * level)
                     Capsule()
-                        .fill(color)
-                        .frame(width: barWidth, height: max(barWidth, geo.size.height * level * taper))
+                        .fill(Color.primary.opacity(level < 0.12 ? 0.55 : 1))
+                        .frame(width: width, height: height)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.linear(duration: 0.08), value: levels)
         }
+        .clipped()
         .allowsHitTesting(false)
     }
 }
 
-private struct RoundButton: View {
+private struct CircleButton: View {
     let systemName: String
     let label: String
     let fill: Color

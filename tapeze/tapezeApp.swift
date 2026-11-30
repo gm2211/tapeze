@@ -19,6 +19,11 @@ struct TapezeApp: App {
                     micLaunch = UUID()
                     isShowingMicReady = true
                 }
+                .task {
+                    // The keyboard dictates with iOS 26's newer speech model
+                    // once it's on the phone; fetch it ahead of time.
+                    await SpeechModel.installIfNeeded()
+                }
                 .fullScreenCover(isPresented: $isShowingMicReady) {
                     MicReadyView(launch: micLaunch) { isShowingMicReady = false }
                 }

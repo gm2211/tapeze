@@ -12,6 +12,13 @@ class KeyboardViewController: UIInputViewController {
     /// only run while we are settled on screen, never while iOS is bringing
     /// the keyboard in or switching it out.
     private var isOnScreen = false
+    /// True from the moment the keyboard starts leaving (the globe key, or
+    /// viewWillDisappear) until it is brought back in viewWillAppear. While
+    /// iOS swaps keyboards, any change to our constraint or
+    /// preferredContentSize reaches the host's keyboard container mid-swap,
+    /// which can crash the host app. Nothing about our size changes then.
+    private var isLeaving = false
+    private var disappearCount = 0
     private var heightCorrectionScheduled = false
     private var heightCorrectionsThisAppearance = 0
     private static let maxHeightCorrectionsPerAppearance = 3
@@ -77,7 +84,24 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onNextKeyboard: { [weak self] in
-                self?.advanceToNextInputMode()
+                guard let self else { return }
+                // Freeze our size before iOS starts the swap, not only once
+                // viewWillDisappear arrives: the swap begins inside this call.
+                self.isLeaving = true
+                self.isOnScreen = false
+                let disappearances = self.disappearCount
+                self.advanceToNextInputMode()
+                // With no other keyboard to go to, iOS keeps us on screen and
+                // never calls viewWillDisappear: unfreeze after a moment.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    guard let self,
+                          self.isLeaving,
+                          self.disappearCount == disappearances,
+                          self.view.window != nil else { return }
+                    self.isLeaving = false
+                    self.isOnScreen = true
+                    self.scheduleHeightCorrectionIfNeeded()
+                }
             },
             onToolAction: { [weak self] action in
                 self?.performToolAction(action)
@@ -115,6 +139,7 @@ class KeyboardViewController: UIInputViewController {
         ])
 
         hostingController = hc
+        installSizeReadout()
         installTouchSurface()
         installDictationOverlay()
         bindKeyboardHeight()
@@ -128,6 +153,11 @@ class KeyboardViewController: UIInputViewController {
             name: .NSExtensionHostDidBecomeActive,
             object: nil
         )
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        inKeyboardDictation.releaseIdleResources()
     }
 
     deinit {
@@ -157,7 +187,12 @@ class KeyboardViewController: UIInputViewController {
             model: dictationModel,
             state: keyboardState,
             onDone: { [weak self] in self?.finishDictation() },
-            onCancel: { [weak self] in self?.cancelDictation() }
+            onCancel: { [weak self] in self?.cancelDictation() },
+            onSend: { [weak self] in
+                self?.finishDictation()
+                self?.textDocumentProxy.insertText("\n")
+            },
+            onOpenApp: { [weak self] in self?.dictateInApp() }
         ))
         overlay.view.translatesAutoresizingMaskIntoConstraints = false
         overlay.view.backgroundColor = .clear
@@ -190,8 +225,8 @@ class KeyboardViewController: UIInputViewController {
             self.dictationModel.transcript = text
             self.replaceDictatedText(with: text)
         }
-        inKeyboardDictation.onEnded = { [weak self] failedBeforeStart in
-            self?.inKeyboardDictationEnded(failedBeforeStart: failedBeforeStart)
+        inKeyboardDictation.onEnded = { [weak self] failure in
+            self?.inKeyboardDictationEnded(failure: failure)
         }
 
         DictationBridge.observe(DictationBridge.updateNotification) { [weak self] in
@@ -212,7 +247,12 @@ class KeyboardViewController: UIInputViewController {
         } else if inKeyboardDictation.unavailableReason(hasFullAccess: hasFullAccess) == nil {
             startDictationInKeyboard()
         } else {
-            openContainingApp(DictationBridge.dictateURL)
+            // Say why in the keyboard, with the app as the way out, instead
+            // of jumping to the app without warning.
+            showDictationOverlay(waitingForMic: false, pollsApp: false)
+            dictationModel.errorMessage = hasFullAccess
+                ? "Tapeze needs the microphone and Speech Recognition to dictate here (\(InKeyboardDictation.permissionSummary)). Open the app to allow them."
+                : "Turn on Allow Full Access for Tapeze (Settings › General › Keyboard › Keyboards › Tapeze) to dictate without leaving the keyboard."
         }
     }
 
@@ -225,18 +265,26 @@ class KeyboardViewController: UIInputViewController {
         inKeyboardDictation.start()
     }
 
-    private func inKeyboardDictationEnded(failedBeforeStart: Bool) {
+    private func inKeyboardDictationEnded(failure: String?) {
         // Done or discard already tidied up; this is for endings we didn't ask
         // for (an interruption, the recognizer giving up).
         guard isDictatingInKeyboard else { return }
         isDictatingInKeyboard = false
         let typedNothing = dictationTyped.isEmpty
-        hideDictationOverlay()
         endDictationSession()
-        if failedBeforeStart && typedNothing {
-            // The mic never opened here: fall back to the app's mic.
-            openContainingApp(DictationBridge.dictateURL)
+        if let failure, typedNothing {
+            // Stay in the keyboard and say why, rather than jump to the app
+            // without asking. The overlay offers the app as a way out.
+            dictationModel.errorMessage = "Couldn't use the mic here.\n\(failure) (\(InKeyboardDictation.permissionSummary))"
+            dictationModel.isWaitingForMic = false
+            return
         }
+        hideDictationOverlay()
+    }
+
+    private func dictateInApp() {
+        hideDictationOverlay()
+        openContainingApp(DictationBridge.dictateURL)
     }
 
     private func finishDictation() {
@@ -274,7 +322,7 @@ class KeyboardViewController: UIInputViewController {
     /// its text into the field, and let go when it ends.
     private func syncDictation() {
         // The app isn't involved while the keyboard records by itself.
-        guard !isDictatingInKeyboard else { return }
+        guard !isDictatingInKeyboard, dictationModel.errorMessage == nil else { return }
         let status = DictationBridge.readStatus()
 
         if dictationSession == nil {
@@ -385,6 +433,7 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        isLeaving = false
         configureTransparentBackgrounds()
         keyboardState.reloadPersistedAppearanceSettings()
         keyboardState.reloadToolEmoji()
@@ -417,17 +466,75 @@ class KeyboardViewController: UIInputViewController {
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        isLeaving = true
+        disappearCount += 1
         if dictationSession != nil || dictationModel.isVisible {
             finishDictation()
         }
+        inKeyboardDictation.releaseIdleResources()
         isOnScreen = false
         super.viewWillDisappear(animated)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // On the way out the system shrinks or slides the input view; don't
+        // redraw the keys for that, and never answer it with a correction.
+        guard !isLeaving else { return }
+        updateSizeReadout()
         publishMeasuredHeight()
         scheduleHeightCorrectionIfNeeded()
+    }
+
+    // MARK: - Size readout
+
+    /// Shown only while the keyboard is drawn clearly smaller than the height
+    /// the user picked, so a squashed keyboard can be screenshotted with the
+    /// numbers that explain it. Leaving the keyboard to turn on a debug
+    /// setting would redraw it at the right size and lose the evidence.
+    private let sizeReadout = UILabel()
+    /// Points under the asked-for height that count as squashed.
+    private static let squashedThreshold: CGFloat = 30
+
+    private func installSizeReadout() {
+        sizeReadout.translatesAutoresizingMaskIntoConstraints = false
+        sizeReadout.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
+        sizeReadout.textColor = .secondaryLabel
+        sizeReadout.numberOfLines = 1
+        sizeReadout.isUserInteractionEnabled = false
+        sizeReadout.isHidden = true
+        view.addSubview(sizeReadout)
+        NSLayoutConstraint.activate([
+            sizeReadout.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            sizeReadout.topAnchor.constraint(equalTo: view.topAnchor, constant: 1),
+        ])
+    }
+
+    private func updateSizeReadout(screen: UIScreen? = nil, limit: CGFloat?? = nil) {
+        let wanted = keyboardState.keyboardHeight
+        let effective = keyboardState.effectiveKeyboardHeight
+        let drawn = min(view.bounds.height, effective)
+        // Squashed: the system gave us less than we asked for, or the fold
+        // cap pinned us at the minimum. A cap that only trims a tall chosen
+        // height in laptop mode is expected and stays quiet.
+        let squashed = view.bounds.height > 1
+            && wanted - drawn > Self.squashedThreshold
+            && (effective - view.bounds.height > Self.squashedThreshold
+                || effective <= keyboardState.minHeight + 0.5)
+        if sizeReadout.isHidden == squashed { sizeReadout.isHidden = !squashed }
+        guard squashed else { return }
+
+        func f(_ v: CGFloat) -> String { String(format: "%.0f", v) }
+        func sc(_ c: UIUserInterfaceSizeClass) -> String { c == .regular ? "R" : c == .compact ? "C" : "?" }
+        let screenSize = (screen ?? view.window?.windowScene?.screen)?.bounds.size
+        let cap = (limit ?? keyboardState.displayHeightLimit).map(f) ?? "-"
+        let screenText = screenSize.map { f($0.width) + "x" + f($0.height) } ?? "?"
+        sizeReadout.text = [
+            "screen \(screenText)",
+            "traits \(sc(traitCollection.horizontalSizeClass))\(sc(traitCollection.verticalSizeClass))",
+            "want \(f(wanted)) cap \(cap) view \(f(view.bounds.height))x\(f(view.bounds.width))",
+            "fixes \(heightCorrectionsThisAppearance)",
+        ].joined(separator: "  ")
     }
 
     /// Touches are read by a plain UIKit view pinned over the whole input
@@ -525,8 +632,23 @@ class KeyboardViewController: UIInputViewController {
         view.layoutIfNeeded()
     }
 
+    /// Turning the phone (or unfolding it) resizes the input view while we
+    /// stay on screen. The corrections budget is per appearance, so a few
+    /// fights with the system earlier could leave nothing for the new size,
+    /// and the keyboard stayed squashed until the app was reopened.
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self, self.isOnScreen, !self.isLeaving else { return }
+            self.heightCorrectionsThisAppearance = 0
+            self.updateDisplayHeightLimit()
+            self.scheduleHeightCorrectionIfNeeded()
+        }
+    }
+
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        guard !isLeaving else { return }
         updateDisplayHeightLimit()
         // Never force a layout of the system's container from inside a layout
         // pass: the constraint change is picked up by this pass anyway.
@@ -562,6 +684,11 @@ class KeyboardViewController: UIInputViewController {
         let isInnerDisplay = (horizontalSizeClass == .regular && verticalSizeClass == .regular)
             || screenSize.height >= innerDisplayMinimumShortSide
         guard isInnerDisplay, screenSize.width > screenSize.height else { return nil }
+        // Regular traits with a phone-sized screen means one of the two is
+        // stale (seen while the phone unfolds or rotates). Halving a 393pt
+        // screen pinned the keyboard at its 200pt minimum, both split halves
+        // tiny, until the app was relaunched. Don't cap on a guess.
+        guard screenSize.height >= innerDisplayMinimumShortSide else { return nil }
 
         let lowerHalf = screenSize.height / 2 - foldClearance - bottomInset
         return max(minimumHeight, lowerHalf.rounded(.down))
@@ -584,6 +711,7 @@ class KeyboardViewController: UIInputViewController {
         if keyboardState.displayHeightLimit != limit {
             keyboardState.displayHeightLimit = limit
         }
+        updateSizeReadout(screen: screen, limit: limit)
 
         let configuration = ScreenConfiguration.classify(
             screenSize: screen.bounds.size,
@@ -622,6 +750,9 @@ class KeyboardViewController: UIInputViewController {
         // stored values already match, but the input view still needs the
         // layout pass that makes the height stick for this presentation.
         guard force || heightConstraint?.constant != height || preferredContentSize.height != height else { return }
+        // Mid-swap: keep the size we left with. viewWillAppear re-applies the
+        // current height (forced) the next time the keyboard comes in.
+        guard force || !isLeaving else { return }
 
         heightConstraint?.constant = height
         preferredContentSize = CGSize(width: 0, height: height)
