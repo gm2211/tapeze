@@ -76,6 +76,11 @@ struct KeyboardView: View {
     @State private var activeTrailOffsetX: CGFloat = 0
     /// Whether the last layout pass drew two halves, for the globe toggle.
     @State private var isSplitShown = false
+    /// Fingers dragging a split half while repositioning.
+    @State private var repositionDrags: [ObjectIdentifier: RepositionDrag] = [:]
+    /// The finger that held the globe to start repositioning; it can drag
+    /// its half straight away, and lifting it doesn't end repositioning.
+    @State private var repositionHoldTouch: ObjectIdentifier?
 
     private let gridRows = 3
     private let gridCols = 3
@@ -90,6 +95,8 @@ struct KeyboardView: View {
     private let swipeHoldDuration: TimeInterval = 0.45
     /// Movement that counts as the finger leaving where it settled.
     private let holdStillnessRadius: CGFloat = 10
+    /// How long the globe must be held to start moving the split halves.
+    private let globeRepositionHoldDuration: TimeInterval = 0.5
 
     private func layoutGeometry(size: CGSize) -> KeyboardGeometry {
         let totalWidth = max(size.width, 1)
@@ -180,19 +187,21 @@ struct KeyboardView: View {
         let sidePadding = max(totalWidth - mainGridWidth - spacing - backspaceRailWidth, 0)
 
         let armWidth = keySide * 0.40
-        let layoutOriginX = state.commandBarOnRight
-            ? sidePadding
-            : backspaceRailWidth + spacing
         let splitMirror = SplitMirrorLayout.make(
             enabled: splitSizing.isSplit,
             totalWidth: totalWidth,
             keyWidth: keyWidth,
             spacing: spacing,
-            primaryGridX: layoutOriginX,
             mainGridWidth: mainGridWidth,
             railWidth: backspaceRailWidth,
-            primaryRailOnRight: state.commandBarOnRight
+            primaryRailOnRight: state.commandBarOnRight,
+            offsets: state.splitHalfOffsets
         )
+        // Split, the halves place themselves (rails on the inner side, grids
+        // out to the edges); one keyboard sits against its rail's edge.
+        let layoutOriginX = splitMirror?.primaryGridX ?? (state.commandBarOnRight
+            ? sidePadding
+            : backspaceRailWidth + spacing)
         let hitLayout = LatticeHitLayout(
             originX: layoutOriginX,
             originY: topInset,
@@ -233,7 +242,12 @@ struct KeyboardView: View {
         // mirror half stays visible but inert.
         let emojiPickerFrame: CGRect = {
             guard showsToolColumn else { return CGRect(x: 0, y: 0, width: totalWidth, height: totalHeight) }
-            if state.commandBarOnRight {
+            // Beside one keyboard the column is away from the rail; split, it
+            // sits between the halves, so the picker goes on the primary's side.
+            let pickerOnRight = splitToolColumn != nil
+                ? layoutOriginX > toolColumnFrame.midX
+                : state.commandBarOnRight
+            if pickerOnRight {
                 let minX = toolColumnFrame.maxX + spacing
                 return CGRect(x: minX, y: 0, width: totalWidth - minX, height: totalHeight)
             }
@@ -396,6 +410,12 @@ struct KeyboardView: View {
                     )
                     .frame(width: mainGridWidth, height: mainGridHeight)
                     .position(x: splitMirror.gridX + mainGridWidth / 2, y: topInset + mainGridHeight / 2)
+
+                    if state.isRepositioningSplit {
+                        SplitRepositionOverlay(layout: splitMirror, height: totalHeight, theme: state.theme)
+                            .frame(width: totalWidth, height: totalHeight)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: totalHeight)
@@ -496,6 +516,7 @@ struct KeyboardView: View {
         }
         .onDisappear {
             cancelNumberLongPress()
+            endRepositioning()
         }
     }
 
@@ -806,11 +827,13 @@ struct KeyboardView: View {
         let keySide = rowHeight
         let mainGridHeight = keySide * CGFloat(gridRows) + spacing * CGFloat(gridRows - 1)
         let gridBottom = stripHeight + mainGridHeight
+        // The rail is beside the grid on its side: the outer edge on one
+        // keyboard, the inner side of a split half.
         let railX = state.commandBarOnRight
             ? layoutOriginX + mainGridWidth + spacing
-            : 0
+            : max(layoutOriginX - spacing - backspaceRailWidth, 0)
         let railEndX = railX + backspaceRailWidth
-        let cornerMinX = state.commandBarOnRight ? layoutOriginX + mainGridWidth : 0
+        let cornerMinX = state.commandBarOnRight ? layoutOriginX + mainGridWidth : railX
         let cornerMaxX = state.commandBarOnRight ? railEndX : layoutOriginX
 
         if point.x >= cornerMinX,
@@ -1142,6 +1165,17 @@ struct KeyboardView: View {
         )
         let g = layoutGeometry(size: size)
         let point = sample.local
+        if state.isRepositioningSplit {
+            if let mirror = g.splitMirror, !state.isEmojiPickerOpen {
+                repositionTouch(touch, phase: phase, x: point.x, mirror: mirror)
+                // Only the lift of the finger that held the globe goes on, so
+                // the gesture it started is closed without typing anything.
+                guard phase == .ended || phase == .cancelled,
+                      touchSequencer.primary == touch else { return }
+            } else {
+                endRepositioning()
+            }
+        }
         if phase == .began {
             syncHitLayout(g.hitLayout)
         }
@@ -1995,6 +2029,19 @@ struct KeyboardView: View {
     private func scheduleHold(at point: CGPoint, delay: TimeInterval) {
         cancelNumberLongPress()
         holdAnchor = point
+        // Holding the globe still picks up the split halves to move them.
+        // Any movement first is one of the globe's swipes instead.
+        if isSplitShown, let start = gestureEngine.points.first, globeRegion.contains(start) {
+            guard distance(start, point) <= holdStillnessRadius else { return }
+            let task = DispatchWorkItem {
+                guard gestureEngine.hasActiveGesture, activeBridge == .none, !longPressTriggered,
+                      distance(start, touchSequencer.lastPoint ?? start) <= holdStillnessRadius else { return }
+                beginRepositioning()
+            }
+            longPressTask = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + globeRepositionHoldDuration, execute: task)
+            return
+        }
         guard state.currentLayer == .letters,
               let startPoint = gestureEngine.points.first,
               let startKey = gestureEngine.keyPosition(at: startPoint),
@@ -2065,6 +2112,78 @@ struct KeyboardView: View {
     private func cancelNumberLongPress() {
         longPressTask?.cancel()
         longPressTask = nil
+    }
+
+    // MARK: - Moving the split halves
+
+    /// Holding the globe: the halves follow the finger until a tap that
+    /// doesn't drag. The finger on the globe keeps no gesture, so lifting it
+    /// switches no keyboard.
+    private func beginRepositioning() {
+        longPressTriggered = true
+        gestureEngine.touchCancelled()
+        activeBridge = .inert
+        state.gestureTrailPoints = []
+        setActiveKey(nil)
+        repositionDrags = [:]
+        repositionHoldTouch = touchSequencer.primary
+        state.isRepositioningSplit = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    private func endRepositioning() {
+        guard state.isRepositioningSplit else { return }
+        state.isRepositioningSplit = false
+        repositionDrags = [:]
+        repositionHoldTouch = nil
+        state.setSplitHalfOffsets(state.splitHalfOffsets, persist: true)
+    }
+
+    /// One finger while repositioning, in real (unshifted) coordinates. A
+    /// finger on a half drags it sideways; a tap that doesn't drag, or a
+    /// touch between the halves, finishes.
+    private func repositionTouch(
+        _ touch: ObjectIdentifier,
+        phase: MultiTouchSurface.Phase,
+        x: CGFloat,
+        mirror: SplitMirrorLayout
+    ) {
+        switch phase {
+        case .began:
+            guard let isLeft = mirror.isLeftHalf(atX: x) else {
+                endRepositioning()
+                return
+            }
+            repositionDrags[touch] = RepositionDrag(
+                isLeft: isLeft, startX: x, start: mirror.offsets, isHoldFinger: false
+            )
+
+        case .moved:
+            if repositionDrags[touch] == nil, touch == repositionHoldTouch {
+                repositionDrags[touch] = RepositionDrag(
+                    isLeft: x < (mirror.gapMinX + mirror.gapMaxX) / 2,
+                    startX: x, start: mirror.offsets, isHoldFinger: true
+                )
+            }
+            guard var drag = repositionDrags[touch] else { return }
+            let dx = x - drag.startX
+            if abs(dx) > holdStillnessRadius { drag.moved = true }
+            repositionDrags[touch] = drag
+            guard drag.moved else { return }
+            state.setSplitHalfOffsets(
+                mirror.dragging(left: drag.isLeft, from: drag.start, by: dx),
+                persist: false
+            )
+
+        case .ended, .cancelled:
+            if touch == repositionHoldTouch { repositionHoldTouch = nil }
+            guard let drag = repositionDrags.removeValue(forKey: touch) else { return }
+            if drag.moved {
+                state.setSplitHalfOffsets(state.splitHalfOffsets, persist: true)
+            } else if !drag.isHoldFinger, phase == .ended {
+                endRepositioning()
+            }
+        }
     }
 
     // MARK: - Gesture Trail
@@ -2531,6 +2650,77 @@ private struct KeyboardGeometry {
     let toolColumnFrame: CGRect
     let toolColumns: Int
     let emojiPickerFrame: CGRect
+}
+
+/// A finger dragging one split half sideways.
+private struct RepositionDrag {
+    let isLeft: Bool
+    /// Where the finger was, and where the halves were, when it started.
+    let startX: CGFloat
+    let start: SplitHalfOffsets
+    /// The finger that held the globe.
+    let isHoldFinger: Bool
+    /// Past the stillness radius: a drag, not a tap.
+    var moved = false
+}
+
+/// Outlines both split halves while they can be moved, with a hint between.
+private struct SplitRepositionOverlay: View {
+    let layout: SplitMirrorLayout
+    let height: CGFloat
+    let theme: KeyboardTheme
+
+    var body: some View {
+        let gapWidth = layout.gapMaxX - layout.gapMinX
+        ZStack(alignment: .topLeading) {
+            halfOutline(layout.leftHalf)
+            halfOutline(layout.rightHalf)
+
+            let hint = VStack(spacing: 4) {
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 18, weight: .semibold))
+                Text("Drag a half to move it")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Tap to finish")
+                    .font(.system(size: 12))
+                    .opacity(0.8)
+            }
+            .multilineTextAlignment(.center)
+            .foregroundColor(theme.specialTextColor)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(theme.keyboardBackground.opacity(0.94))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(theme.tapColor, lineWidth: 1.5)
+            )
+            .fixedSize()
+
+            if gapWidth >= 150 {
+                hint.position(x: (layout.gapMinX + layout.gapMaxX) / 2, y: height / 2)
+            } else {
+                hint.position(x: layout.leftHalf.upperBound + gapWidth / 2, y: 44)
+            }
+        }
+    }
+
+    private func halfOutline(_ range: ClosedRange<CGFloat>) -> some View {
+        let width = range.upperBound - range.lowerBound
+        return ZStack {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(theme.tapColor.opacity(0.14))
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(theme.tapColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+            Image(systemName: "arrow.left.and.right.circle.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundColor(theme.tapColor)
+        }
+        .frame(width: max(width - 4, 0), height: max(height - 4, 0))
+        .position(x: range.lowerBound + width / 2, y: height / 2)
+    }
 }
 
 private struct LatticeHitLayout: Equatable {

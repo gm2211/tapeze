@@ -1199,9 +1199,9 @@ struct TouchLanding: Equatable {
     enum Zone: Equatable {
         /// The letter grid and the bottom row.
         case typing
-        /// The backspace rail and the return corner. On a split keyboard
-        /// they run down each half's outer edge, under the base of the thumb
-        /// that types on that half.
+        /// The backspace rail and the return corner, beside each split
+        /// half's grid. A second contact there while that half's one thumb
+        /// is already typing is the base of the thumb, not another finger.
         case edgeControl
         case other
     }
