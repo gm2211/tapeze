@@ -206,7 +206,7 @@ print("dragging the split halves")
 if let moved = split(width: 1000, offsets: SplitHalfOffsets(left: 100, right: 50)) {
     expect("moved halves sit in from the edges", "\(moved.leftHalf),\(moved.rightHalf)", "100.0...418.0,632.0...950.0")
     expect("the primary grid moves with its half", "\(moved.primaryGridX)", "100.0")
-    expect("the mirror still maps onto the primary", "\(800 + moved.offset(forX: 800))", "\(800 - 712 + 100)")
+    expect("the mirror still maps onto the primary", "\(800 + moved.offset(forX: 800))", "188.0")
     expect("the gap narrows", "\(moved.gapMinX),\(moved.gapMaxX)", "418.0,632.0")
     expect("a finger on the left half", "\(moved.isLeftHalf(atX: 200).map { "\($0)" } ?? "nil")", "true")
     expect("a finger on the right half", "\(moved.isLeftHalf(atX: 700).map { "\($0)" } ?? "nil")", "false")
