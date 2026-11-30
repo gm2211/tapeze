@@ -158,6 +158,10 @@ class KeyboardViewController: UIInputViewController {
             state: keyboardState,
             onDone: { [weak self] in self?.finishDictation() },
             onCancel: { [weak self] in self?.cancelDictation() },
+            onSend: { [weak self] in
+                self?.finishDictation()
+                self?.textDocumentProxy.insertText("\n")
+            },
             onOpenApp: { [weak self] in self?.dictateInApp() }
         ))
         overlay.view.translatesAutoresizingMaskIntoConstraints = false
