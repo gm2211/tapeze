@@ -61,11 +61,8 @@ struct KeyboardView: View {
     @State private var emojiDragStart: (offset: CGFloat, y: CGFloat)?
     @State private var emojiSamples: [(y: CGFloat, time: TimeInterval)] = []
     @State private var emojiDidScroll = false
-    @State private var logicalGestureActive = false
-    @State private var lastTrackedPoint: CGPoint?
-    /// The finger driving the current logical gesture. Other fingers that are
-    /// still down after being superseded are ignored until they lift.
-    @State private var primaryTouch: ObjectIdentifier?
+    /// Which finger drives the current logical gesture, and where it is.
+    @State private var touchSequencer = TouchSequencer<ObjectIdentifier>()
     /// Horizontal shift applied to each finger that landed on the split
     /// keyboard's mirror half, so it is read as the same spot on the primary
     /// half. Fixed at touchdown so a swipe keeps its direction and length.
@@ -857,54 +854,61 @@ struct KeyboardView: View {
 
     // MARK: - Logical Gesture Lifecycle
 
-    /// Routes per-finger touches into the single logical gesture.
-    ///
-    /// Typing order is touchdown order: when a new finger lands while another
-    /// is still down, the earlier gesture is committed where that finger is
-    /// now, and the new finger takes over. The earlier finger's later moves
-    /// and lift are ignored, so neither tap is lost and the second tap can't
-    /// be mistaken for a swipe out of the first key.
+    /// Routes per-finger touches into the single logical gesture (see
+    /// `TouchSequencer`). `onMirror` is whether the finger came down on the
+    /// split keyboard's mirror half; `point` is already shifted onto the
+    /// primary half.
     private func handleTouch(
         _ touch: ObjectIdentifier,
         phase: MultiTouchSurface.Phase,
         at point: CGPoint,
+        onMirror: Bool,
+        isSplit: Bool,
         ctx: GestureLayoutContext
     ) {
+        let sequencerPhase: TouchSequencer<ObjectIdentifier>.Phase
         switch phase {
-        case .began:
-            if logicalGestureActive {
-                if let last = lastTrackedPoint {
-                    finishLogicalGesture(at: last, ctx: ctx)
-                } else {
-                    abandonStaleGesture()
-                }
-            }
-            primaryTouch = touch
-            beginLogicalGesture(at: point, ctx: ctx)
-            continueLogicalGesture(at: point, ctx: ctx)
-            lastTrackedPoint = point
-
-        case .moved:
-            guard touch == primaryTouch, logicalGestureActive else { return }
-            continueLogicalGesture(at: point, ctx: ctx)
-            lastTrackedPoint = point
-
-        case .ended:
-            guard touch == primaryTouch else { return }
-            if logicalGestureActive {
+        case .began: sequencerPhase = .began
+        case .moved: sequencerPhase = .moved
+        case .ended: sequencerPhase = .ended
+        case .cancelled: sequencerPhase = .cancelled
+        }
+        let steps = touchSequencer.handle(
+            touch,
+            phase: sequencerPhase,
+            at: point,
+            landing: TouchLanding(zone: bridge(at: point, ctx: ctx).landingZone, onMirror: onMirror),
+            isSplit: isSplit
+        )
+        for step in steps {
+            switch step {
+            case .begin(let point):
+                beginLogicalGesture(at: point, ctx: ctx)
+                continueLogicalGesture(at: point, ctx: ctx)
+            case .move(let point):
+                continueLogicalGesture(at: point, ctx: ctx)
+            case .finish(let point):
                 finishLogicalGesture(at: point, ctx: ctx)
-            }
-            primaryTouch = nil
-            lastTrackedPoint = nil
-
-        case .cancelled:
-            guard touch == primaryTouch else { return }
-            if logicalGestureActive {
+            case .abandon:
                 abandonStaleGesture()
             }
-            primaryTouch = nil
-            lastTrackedPoint = nil
         }
+    }
+
+    private func bridge(at point: CGPoint, ctx: GestureLayoutContext) -> ActiveBridge {
+        bridgeAt(
+            point,
+            totalWidth: ctx.totalWidth,
+            totalHeight: ctx.totalHeight,
+            stripHeight: ctx.stripHeight,
+            armWidth: ctx.armWidth,
+            rowHeight: ctx.keySide,
+            layoutOriginX: ctx.layoutOriginX,
+            mainGridWidth: ctx.mainGridWidth,
+            backspaceRailWidth: ctx.backspaceRailWidth,
+            toolColumnFrame: ctx.toolColumnFrame,
+            emojiPickerFrame: ctx.emojiPickerFrame
+        )
     }
 
     /// The shift that moves this finger from the split mirror onto the same
@@ -940,21 +944,8 @@ struct KeyboardView: View {
         // The previous gesture has been committed by now, so its trail kept
         // its own shift; this one takes the shift of the finger that landed.
         activeTrailOffsetX = pendingTrailOffsetX
-        logicalGestureActive = true
         longPressTriggered = false
-        activeBridge = bridgeAt(
-            point,
-            totalWidth: ctx.totalWidth,
-            totalHeight: ctx.totalHeight,
-            stripHeight: ctx.stripHeight,
-            armWidth: ctx.armWidth,
-            rowHeight: ctx.keySide,
-            layoutOriginX: ctx.layoutOriginX,
-            mainGridWidth: ctx.mainGridWidth,
-            backspaceRailWidth: ctx.backspaceRailWidth,
-            toolColumnFrame: ctx.toolColumnFrame,
-            emojiPickerFrame: ctx.emojiPickerFrame
-        )
+        activeBridge = bridge(at: point, ctx: ctx)
 
         switch activeBridge {
         case .space:
@@ -1014,7 +1005,6 @@ struct KeyboardView: View {
 
     private func finishLogicalGesture(at point: CGPoint, ctx: GestureLayoutContext) {
         let bridge = activeBridge
-        logicalGestureActive = false
         cancelNumberLongPress()
         activeBridge = .none
         setActiveKey(nil)
@@ -1131,8 +1121,6 @@ struct KeyboardView: View {
         backspacePath = []
         backspaceScrub.reset()
         spaceCursor = SpaceCursorTracker()
-        logicalGestureActive = false
-        lastTrackedPoint = nil
         state.gestureTrailPoints = []
         setActiveKey(nil)
     }
@@ -1167,6 +1155,8 @@ struct KeyboardView: View {
             touch,
             phase: phase,
             at: CGPoint(x: point.x + dx, y: point.y),
+            onMirror: dx != 0,
+            isSplit: g.splitMirror != nil,
             ctx: GestureLayoutContext(
                 totalWidth: g.totalWidth,
                 totalHeight: g.totalHeight,
@@ -1202,7 +1192,7 @@ struct KeyboardView: View {
         let engineMatches = registeredHitLayout.key?.layout == g.hitLayout
         let lines = [
             "\(phase == .began ? "DOWN" : "UP") key \(key) split \(g.splitMirror != nil) dx \(f(dx))",
-            "raw \(p(sample.local)) mapped \(p(mapped))",
+            "raw \(p(sample.local)) mapped \(p(mapped)) radius \(f(sample.radius))",
             "surface \(sz(sample.surfaceSize)) layout \(f(g.totalWidth))x\(f(g.totalHeight)) drawn h \(f(state.layoutHeight))",
             "grid x \(f(g.hitLayout.originX)) y \(f(g.hitLayout.originY)) key \(f(g.hitLayout.keySide))x\(f(g.hitLayout.rowHeight)) engine \(engineMatches ? "ok" : "STALE")",
             "typed \(state.touchDebug.typed)",
@@ -2015,7 +2005,7 @@ struct KeyboardView: View {
 
         let task = DispatchWorkItem {
             guard gestureEngine.hasActiveGesture, activeBridge == .none, !longPressTriggered else { return }
-            openHold(at: lastTrackedPoint ?? point)
+            openHold(at: touchSequencer.lastPoint ?? point)
         }
         longPressTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: task)
@@ -2609,6 +2599,9 @@ struct MultiTouchSurface: UIViewRepresentable {
     struct Sample {
         let local: CGPoint
         let surfaceSize: CGSize
+        /// Size of the contact patch. A thumb tip is small; the base of the
+        /// thumb or a palm is several times larger.
+        var radius: CGFloat = 0
     }
 
     let onTouch: (ObjectIdentifier, Phase, Sample) -> Void
@@ -2659,7 +2652,8 @@ struct MultiTouchSurface: UIViewRepresentable {
             for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let sample = Sample(
                     local: touch.location(in: self),
-                    surfaceSize: bounds.size
+                    surfaceSize: bounds.size,
+                    radius: touch.majorRadius
                 )
                 onTouch?(ObjectIdentifier(touch), phase, sample)
             }
@@ -2723,11 +2717,6 @@ private struct BackspaceScrubTracker {
     }
 }
 
-enum ActiveBridge: Equatable {
-    case none, backspace, space, zero, enter, toolColumn, emojiPicker
-    /// A touch that does nothing: under the emoji picker's edge, say.
-    case inert
-}
 
 /// What a tap on the tool column asks the controller to do. Paste and emoji
 /// go through `onCharacter` like any other typing.
