@@ -12,7 +12,6 @@
 		0FA89D44C5462EA3372B545B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FC0986E8A4D6EBD7CCABC39 /* Assets.xcassets */; };
 		30D52745255A03C81C104FEF /* KeyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6649422907571F40D06C1C0 /* KeyView.swift */; };
 		3BF4625C72075D9F3412E247 /* InKeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E8425BEB89D53BF49623A4 /* InKeyboardDictation.swift */; };
-		D1C7A0E2F3B4C5D6E7F80911 /* DictationText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C7A0E2F3B4C5D6E7F80912 /* DictationText.swift */; };
 		524F6029E5CB4BC89300A2DA /* KeyboardState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C975CF74BA38A1341445DD /* KeyboardState.swift */; };
 		6205AEA3B181AFFCE9429FA4 /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BFA103EB21C944D1ED1E3FB /* KeyboardView.swift */; };
 		66175F7CB3381FA6BEDE75F5 /* KeyboardState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C975CF74BA38A1341445DD /* KeyboardState.swift */; };
@@ -22,15 +21,16 @@
 		87F2257ADF0FF3163578E76A /* tapezeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB8DB47EFFA28FC07968AA2C /* tapezeApp.swift */; };
 		8D961D4234CF59D7A8A17804 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */; };
 		91E49CFDFA7DE2844220F1B4 /* GestureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4019213444657153ECC6ED69 /* GestureEngine.swift */; };
-		D1C7A0E2F3B4C5D6E7F80913 /* DictationText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C7A0E2F3B4C5D6E7F80912 /* DictationText.swift */; };
 		958AFEB0CB6DDBC3D2641214 /* DictationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BD7F81914D6A238B2E4778 /* DictationBridge.swift */; };
 		B0332A7567C6DD5ACD9C923B /* DictationOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF818D216E9A174E0856C82 /* DictationOverlayView.swift */; };
 		C589B59DD1A705A2D5BF9417 /* tapezeKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A948DBF37317F20F081389F2 /* tapezeKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D0BD643252A54F497B10DD25 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */; };
+		D132988FA6D0F7CE2287A642 /* DictationText.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18CE7D7C261C79705A0F1A4 /* DictationText.swift */; };
 		D846A31AE5F1DA9BE81959CE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5297B08F426C3D92CBCB9455 /* PrivacyInfo.xcprivacy */; };
 		E013C89B38F569A1D4C8649D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58235199439BE8127DAEA57F /* ContentView.swift */; };
 		E1CF7EBC60458440788C74F7 /* DictationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BD7F81914D6A238B2E4778 /* DictationBridge.swift */; };
 		E93D55E4240FC6E1CABFDA01 /* KeyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6649422907571F40D06C1C0 /* KeyView.swift */; };
+		FA6E995A5FDC52D653CC3885 /* DictationText.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18CE7D7C261C79705A0F1A4 /* DictationText.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,7 +59,6 @@
 
 /* Begin PBXFileReference section */
 		07E8425BEB89D53BF49623A4 /* InKeyboardDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InKeyboardDictation.swift; sourceTree = "<group>"; };
-		D1C7A0E2F3B4C5D6E7F80912 /* DictationText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationText.swift; sourceTree = "<group>"; };
 		18C975CF74BA38A1341445DD /* KeyboardState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardState.swift; sourceTree = "<group>"; };
 		1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayout.swift; sourceTree = "<group>"; };
 		2383E4AE794E3741561CF818 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -78,6 +77,7 @@
 		AB702C308CAFB4918684F7FB /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
 		BB8DB47EFFA28FC07968AA2C /* tapezeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = tapezeApp.swift; sourceTree = "<group>"; };
 		BDF479B266AC46B38A165EBD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		E18CE7D7C261C79705A0F1A4 /* DictationText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationText.swift; sourceTree = "<group>"; };
 		EDFAF0C7F163D408A0BA0B70 /* tapeze.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = tapeze.entitlements; sourceTree = "<group>"; };
 		F6649422907571F40D06C1C0 /* KeyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -111,10 +111,10 @@
 			children = (
 				67BD7F81914D6A238B2E4778 /* DictationBridge.swift */,
 				8BF818D216E9A174E0856C82 /* DictationOverlayView.swift */,
+				E18CE7D7C261C79705A0F1A4 /* DictationText.swift */,
 				4019213444657153ECC6ED69 /* GestureEngine.swift */,
 				33CB99579BE45CFD6151D233 /* Info.plist */,
 				07E8425BEB89D53BF49623A4 /* InKeyboardDictation.swift */,
-				D1C7A0E2F3B4C5D6E7F80912 /* DictationText.swift */,
 				1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */,
 				18C975CF74BA38A1341445DD /* KeyboardState.swift */,
 				9BFA103EB21C944D1ED1E3FB /* KeyboardView.swift */,
@@ -242,7 +242,7 @@
 			files = (
 				E013C89B38F569A1D4C8649D /* ContentView.swift in Sources */,
 				958AFEB0CB6DDBC3D2641214 /* DictationBridge.swift in Sources */,
-				D1C7A0E2F3B4C5D6E7F80913 /* DictationText.swift in Sources */,
+				FA6E995A5FDC52D653CC3885 /* DictationText.swift in Sources */,
 				75DAD7B29C31AC4DC7754D8D /* DictationView.swift in Sources */,
 				7E5B595A04E25FA8C7939E87 /* GestureEngine.swift in Sources */,
 				30D52745255A03C81C104FEF /* KeyView.swift in Sources */,
@@ -259,9 +259,9 @@
 			files = (
 				E1CF7EBC60458440788C74F7 /* DictationBridge.swift in Sources */,
 				B0332A7567C6DD5ACD9C923B /* DictationOverlayView.swift in Sources */,
+				D132988FA6D0F7CE2287A642 /* DictationText.swift in Sources */,
 				91E49CFDFA7DE2844220F1B4 /* GestureEngine.swift in Sources */,
 				3BF4625C72075D9F3412E247 /* InKeyboardDictation.swift in Sources */,
-				D1C7A0E2F3B4C5D6E7F80911 /* DictationText.swift in Sources */,
 				E93D55E4240FC6E1CABFDA01 /* KeyView.swift in Sources */,
 				D0BD643252A54F497B10DD25 /* KeyboardLayout.swift in Sources */,
 				524F6029E5CB4BC89300A2DA /* KeyboardState.swift in Sources */,
