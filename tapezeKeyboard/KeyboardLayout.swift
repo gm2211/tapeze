@@ -734,12 +734,14 @@ struct SplitMirrorLayout: Equatable {
     func dragging(left isLeft: Bool, from start: SplitHalfOffsets, by dx: CGFloat) -> SplitHalfOffsets {
         let free = max(totalWidth - halfWidth * 2, 0)
         let room = max(free - min(Self.minimumDraggedGap, free), 0)
-        let bl = max(bleed.left, 0), br = max(bleed.right, 0)
+        // Furthest out each half may go. `0 - x`, not `-x`: with no bleed,
+        // `-x` is -0.0, which a half stopped at the edge would then report.
+        let outL = 0 - max(bleed.left, 0), outR = 0 - max(bleed.right, 0)
         if isLeft {
-            let left = min(max(start.left + dx, -bl), max(room - offsets.right, -bl))
+            let left = min(max(start.left + dx, outL), max(room - offsets.right, outL))
             return SplitHalfOffsets(left: left, right: offsets.right)
         }
-        let right = min(max(start.right - dx, -br), max(room - offsets.left, -br))
+        let right = min(max(start.right - dx, outR), max(room - offsets.left, outR))
         return SplitHalfOffsets(left: offsets.left, right: right)
     }
 

@@ -652,7 +652,7 @@ class KeyboardViewController: UIInputViewController {
         if bleedSurfaces.isEmpty {
             bleedSurfaces = (0..<2).map { _ in
                 let surface = MultiTouchSurface.TouchView()
-                surface.coordinateSpace = view
+                surface.reportingSpace = view
                 surface.onTouch = { [weak self] touch, phase, sample in
                     self?.keyboardState.touchHandler?(touch, phase, sample)
                 }
@@ -661,7 +661,7 @@ class KeyboardViewController: UIInputViewController {
         }
         // Same rows as the main touch surface, which moves down while the
         // dictation strip is up.
-        let source = mainTouchSurface ?? view
+        let source: UIView = mainTouchSurface ?? view
         let rows = source.convert(source.bounds, to: window)
         // Only over a strip a split half has been dragged into, so nothing
         // else iOS puts there ever loses its touches.

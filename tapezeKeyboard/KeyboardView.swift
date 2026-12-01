@@ -2823,7 +2823,7 @@ struct MultiTouchSurface: UIViewRepresentable {
         var onTouch: ((ObjectIdentifier, Phase, Sample) -> Void)?
         /// Report positions and size in this view's space instead (for the
         /// strips beside the input view, which report in the keyboard's).
-        weak var coordinateSpace: UIView?
+        weak var reportingSpace: UIView?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -2855,7 +2855,7 @@ struct MultiTouchSurface: UIViewRepresentable {
 
         private func report(_ touches: Set<UITouch>, _ phase: Phase) {
             // Fingers that change in the same frame are replayed oldest first.
-            let space = coordinateSpace ?? self
+            let space = reportingSpace ?? self
             for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let sample = Sample(
                     local: touch.location(in: space),
