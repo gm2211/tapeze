@@ -150,6 +150,7 @@ class KeyboardViewController: UIInputViewController {
         hostingController = hc
         installSizeReadout()
         installTouchSurface()
+        bindSplitOffsets()
         installDictationOverlay()
         bindKeyboardHeight()
         updateInputContext()
@@ -531,6 +532,7 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         isLeaving = true
+        removeBleedSurfaces()
         disappearCount += 1
         if dictationSession != nil || dictationModel.isVisible {
             finishDictation()
@@ -547,6 +549,7 @@ class KeyboardViewController: UIInputViewController {
         guard !isLeaving else { return }
         updateSizeReadout()
         publishMeasuredHeight()
+        updateHorizontalBleed()
         scheduleHeightCorrectionIfNeeded()
     }
 
@@ -605,8 +608,94 @@ class KeyboardViewController: UIInputViewController {
     /// view, so its frame always matches what is on screen. A view placed by
     /// SwiftUI could keep an old frame and touch handler after a resize while
     /// the keys were redrawn at the new size.
+    // MARK: - Screen beside the input view
+
+    /// Touch views over the strips of window beside the input view (left,
+    /// right), so a split half dragged out there still types.
+    private var bleedSurfaces: [MultiTouchSurface.TouchView] = []
+    private weak var mainTouchSurface: MultiTouchSurface.TouchView?
+    /// Never reach further out than this, whatever the window reports.
+    private static let maxBleed: CGFloat = 160
+
+    /// On a wide landscape screen iOS gives the keyboard an input view
+    /// narrower than its window, leaving strips at both sides. Measure them,
+    /// let the split halves be dragged into them, and stop anything between
+    /// here and the window from clipping what is drawn there.
+    private func updateHorizontalBleed() {
+        guard let window = view.window, view.bounds.width > 1 else { return }
+        let frame = view.convert(view.bounds, to: window)
+        let windowWidth = window.bounds.width
+        func clean(_ v: CGFloat) -> CGFloat { min(max(v, 0), Self.maxBleed).rounded(.down) }
+        let bleed = SplitHalfOffsets(
+            left: clean(frame.minX),
+            right: clean(windowWidth - frame.maxX)
+        )
+        if keyboardState.horizontalBleed != bleed {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.keyboardState.horizontalBleed != bleed else { return }
+                self.keyboardState.horizontalBleed = bleed
+            }
+        }
+        let hasBleed = bleed.left > 0 || bleed.right > 0
+        if hasBleed {
+            var v: UIView? = view
+            while let current = v, current !== window {
+                if current.clipsToBounds { current.clipsToBounds = false }
+                v = current.superview
+            }
+            hostingController?.view.clipsToBounds = false
+        }
+        layoutBleedSurfaces(bleed: bleed, in: window)
+    }
+
+    private func layoutBleedSurfaces(bleed: SplitHalfOffsets, in window: UIWindow) {
+        if bleedSurfaces.isEmpty {
+            bleedSurfaces = (0..<2).map { _ in
+                let surface = MultiTouchSurface.TouchView()
+                surface.coordinateSpace = view
+                surface.onTouch = { [weak self] touch, phase, sample in
+                    self?.keyboardState.touchHandler?(touch, phase, sample)
+                }
+                return surface
+            }
+        }
+        // Same rows as the main touch surface, which moves down while the
+        // dictation strip is up.
+        let source = mainTouchSurface ?? view
+        let rows = source.convert(source.bounds, to: window)
+        // Only over a strip a split half has been dragged into, so nothing
+        // else iOS puts there ever loses its touches.
+        let moved = keyboardState.splitHalfOffsets
+        let widths = [moved.left < 0 ? bleed.left : 0, moved.right < 0 ? bleed.right : 0]
+        let xs = [rows.minX - bleed.left, rows.maxX]
+        for (i, surface) in bleedSurfaces.enumerated() {
+            guard widths[i] > 0 else {
+                surface.removeFromSuperview()
+                continue
+            }
+            if surface.superview !== window { window.addSubview(surface) }
+            surface.frame = CGRect(x: xs[i], y: rows.minY, width: widths[i], height: rows.height)
+        }
+    }
+
+    private func removeBleedSurfaces() {
+        bleedSurfaces.forEach { $0.removeFromSuperview() }
+    }
+
+    /// Dragging a half into a strip (or back) adds or removes its touch view.
+    private func bindSplitOffsets() {
+        offsetsCancellable = keyboardState.$splitHalfOffsetsByScreen
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, !self.isLeaving else { return }
+                self.updateHorizontalBleed()
+            }
+    }
+    private var offsetsCancellable: AnyCancellable?
+
     private func installTouchSurface() {
         let surface = MultiTouchSurface.TouchView()
+        mainTouchSurface = surface
         surface.translatesAutoresizingMaskIntoConstraints = false
         surface.onTouch = { [weak self] touch, phase, sample in
             self?.keyboardState.touchHandler?(touch, phase, sample)

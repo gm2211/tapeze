@@ -156,6 +156,10 @@ class KeyboardState: ObservableObject {
             }
         }
     }
+    /// Screen the keyboard's window has beyond each side of the input view
+    /// (the strips iOS leaves beside a landscape keyboard), measured by the
+    /// controller. Split halves may be dragged into it.
+    @Published var horizontalBleed: SplitHalfOffsets = .zero
     /// True while holding the globe has the split halves following the finger.
     @Published var isRepositioningSplit = false
 

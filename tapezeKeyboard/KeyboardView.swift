@@ -196,7 +196,8 @@ struct KeyboardView: View {
             railWidth: backspaceRailWidth,
             primaryRailOnRight: state.commandBarOnRight,
             mirrorRailOnRight: state.splitRightRailOnRight,
-            offsets: state.splitHalfOffsets
+            offsets: state.splitHalfOffsets,
+            bleed: state.horizontalBleed
         )
         // Split, the halves place themselves (the left half is the primary);
         // one keyboard sits against its rail's edge.
@@ -1166,6 +1167,12 @@ struct KeyboardView: View {
         )
         let g = layoutGeometry(size: size)
         let point = sample.local
+        // Touches from beside the input view only matter when a split half
+        // has been moved out there.
+        if phase == .began, point.x < 0 || point.x > g.totalWidth {
+            guard let mirror = g.splitMirror,
+                  mirror.isLeftHalf(atX: point.x) != nil else { return }
+        }
         if state.isRepositioningSplit {
             if let mirror = g.splitMirror, !state.isEmojiPickerOpen {
                 repositionTouch(touch, phase: phase, x: point.x, mirror: mirror)
@@ -1228,7 +1235,7 @@ struct KeyboardView: View {
         let lines = [
             "\(phase == .began ? "DOWN" : "UP") key \(key) split \(g.splitMirror != nil) dx \(f(dx))",
             "raw \(p(sample.local)) mapped \(p(mapped)) radius \(f(sample.radius))",
-            "surface \(sz(sample.surfaceSize)) layout \(f(g.totalWidth))x\(f(g.totalHeight)) drawn h \(f(state.layoutHeight))",
+            "surface \(sz(sample.surfaceSize)) layout \(f(g.totalWidth))x\(f(g.totalHeight)) drawn h \(f(state.layoutHeight)) bleed \(f(state.horizontalBleed.left))/\(f(state.horizontalBleed.right))",
             "grid x \(f(g.hitLayout.originX)) y \(f(g.hitLayout.originY)) key \(f(g.hitLayout.keySide))x\(f(g.hitLayout.rowHeight)) engine \(engineMatches ? "ok" : "STALE")",
             "typed \(state.touchDebug.typed)",
         ]
@@ -2814,6 +2821,9 @@ struct MultiTouchSurface: UIViewRepresentable {
 
     final class TouchView: UIView {
         var onTouch: ((ObjectIdentifier, Phase, Sample) -> Void)?
+        /// Report positions and size in this view's space instead (for the
+        /// strips beside the input view, which report in the keyboard's).
+        weak var coordinateSpace: UIView?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -2845,10 +2855,11 @@ struct MultiTouchSurface: UIViewRepresentable {
 
         private func report(_ touches: Set<UITouch>, _ phase: Phase) {
             // Fingers that change in the same frame are replayed oldest first.
+            let space = coordinateSpace ?? self
             for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let sample = Sample(
-                    local: touch.location(in: self),
-                    surfaceSize: bounds.size,
+                    local: touch.location(in: space),
+                    surfaceSize: space.bounds.size,
                     radius: touch.majorRadius
                 )
                 onTouch?(ObjectIdentifier(touch), phase, sample)

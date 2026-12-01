@@ -234,6 +234,25 @@ expect("saved offsets wider than this screen are pulled back in",
        "\(split(width: 1000, offsets: SplitHalfOffsets(left: 400, right: 400))!.offsets)",
        "\(SplitHalfOffsets(left: 176, right: 176))")
 expect("squeezed halves can't move", "\(split(width: 393, mode: .always, offsets: SplitHalfOffsets(left: 40, right: 0))!.offsets)", "\(SplitHalfOffsets(left: 0, right: 0))")
+if let wide = SplitMirrorLayout.make(
+    enabled: true, totalWidth: 1000, keyWidth: 78, spacing: 2, mainGridWidth: 238, railWidth: 78,
+    primaryRailOnRight: true, mirrorRailOnRight: true, bleed: SplitHalfOffsets(left: 60, right: 60)
+) {
+    // 60pt of window beyond each side of the input view.
+    expect("with bleed, the left half drags out to the screen edge", "\(wide.dragging(left: true, from: .zero, by: -100))", "\(SplitHalfOffsets(left: -60, right: 0))")
+    expect("with bleed, the right half drags out to the screen edge", "\(wide.dragging(left: false, from: .zero, by: 100))", "\(SplitHalfOffsets(left: 0, right: -60))")
+    expect("with bleed, inward travel is unchanged", "\(wide.dragging(left: true, from: .zero, by: 1000))", "\(SplitHalfOffsets(left: 352, right: 0))")
+    let out = SplitMirrorLayout.make(
+        enabled: true, totalWidth: 1000, keyWidth: 78, spacing: 2, mainGridWidth: 238, railWidth: 78,
+        primaryRailOnRight: true, mirrorRailOnRight: true,
+        offsets: SplitHalfOffsets(left: -200, right: -30), bleed: SplitHalfOffsets(left: 60, right: 60)
+    )!
+    expect("saved offsets past the bleed stop at the screen edge", "\(out.offsets)", "\(SplitHalfOffsets(left: -60, right: -30))")
+    expect("a half in the bleed starts left of the input view", "\(out.leftHalf)", "-60.0...258.0")
+    expect("a touch in the bleed is on that half", "\(out.isLeftHalf(atX: -20).map { "\($0)" } ?? "nil")", "true")
+}
+expect("without bleed, saved outward offsets stay at the edge",
+       "\(split(width: 1000, offsets: SplitHalfOffsets(left: -50, right: 0))!.offsets)", "\(SplitHalfOffsets(left: 0, right: 0))")
 
 print("globe out-and-back toggles the split")
 func globeStroke(_ path: [CGPoint]) -> String {
