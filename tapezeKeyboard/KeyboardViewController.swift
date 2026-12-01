@@ -236,7 +236,7 @@ class KeyboardViewController: UIInputViewController {
         }
         inKeyboardDictation.onTranscript = { [weak self] text in
             guard let self, self.isDictatingInKeyboard else { return }
-            self.dictationModel.transcript = text
+            self.dictationModel.transcript = DictationText.normalized(text)
             self.replaceDictatedText(with: text)
         }
         inKeyboardDictation.onEnded = { [weak self] failure in
@@ -275,7 +275,7 @@ class KeyboardViewController: UIInputViewController {
         dictatedAnything = false
         dictationSession = nil
         dictationTyped = ""
-        dictationLeadingSpace = DictationBridge.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
+        dictationLeadingSpace = DictationText.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
         showDictationOverlay(waitingForMic: true, pollsApp: false)
         inKeyboardDictation.start()
     }
@@ -354,7 +354,7 @@ class KeyboardViewController: UIInputViewController {
             dictationSession = status.session
             lastHandledDictationSession = status.session
             dictationTyped = ""
-            dictationLeadingSpace = DictationBridge.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
+            dictationLeadingSpace = DictationText.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
             showDictationOverlay(waitingForMic: false)
         }
 
@@ -387,19 +387,33 @@ class KeyboardViewController: UIInputViewController {
     }
 
     private func replaceDictatedText(with transcript: String) {
+        var transcript = DictationText.normalized(transcript)
         if dictationTyped.isEmpty, !transcript.isEmpty {
             // A new phrase: fit it to what's in the field now, which may
             // include text typed since the last phrase.
             let before = textDocumentProxy.documentContextBeforeInput
-            dictationLeadingSpace = DictationBridge.leadingSpace(after: before)
-            dictationLowercasesFirst = DictationBridge.continuesSentence(after: before)
+            dictationLeadingSpace = DictationText.leadingSpace(after: before)
+            dictationLowercasesFirst = DictationText.continuesSentence(after: before)
         }
-        var transcript = transcript
         if dictationLowercasesFirst {
-            transcript = DictationBridge.lowercasingFirstWord(transcript)
+            transcript = DictationText.lowercasingFirstWord(transcript)
         }
         let target = transcript.isEmpty ? "" : dictationLeadingSpace + transcript
-        let edit = DictationBridge.edit(from: dictationTyped, to: target)
+        guard let edit = DictationText.safeEdit(
+            typed: dictationTyped,
+            target: target,
+            contextBefore: textDocumentProxy.documentContextBeforeInput
+        ) else {
+            // The field no longer ends with what we typed (the cursor moved,
+            // or the app rewrote it). Never backspace blind: leave the text
+            // as it is, and if still listening, carry on with a new phrase.
+            dictationTyped = ""
+            if isDictatingInKeyboard, !target.isEmpty {
+                dictatedAnything = true
+                inKeyboardDictation.commitAndContinue()
+            }
+            return
+        }
         guard edit.delete > 0 || !edit.insert.isEmpty else { return }
         for _ in 0..<edit.delete { textDocumentProxy.deleteBackward() }
         if !edit.insert.isEmpty { textDocumentProxy.insertText(edit.insert) }
