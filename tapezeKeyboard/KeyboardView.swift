@@ -195,10 +195,11 @@ struct KeyboardView: View {
             mainGridWidth: mainGridWidth,
             railWidth: backspaceRailWidth,
             primaryRailOnRight: state.commandBarOnRight,
+            mirrorRailOnRight: state.splitRightRailOnRight,
             offsets: state.splitHalfOffsets
         )
-        // Split, the halves place themselves (rails on the inner side, grids
-        // out to the edges); one keyboard sits against its rail's edge.
+        // Split, the halves place themselves (the left half is the primary);
+        // one keyboard sits against its rail's edge.
         let layoutOriginX = splitMirror?.primaryGridX ?? (state.commandBarOnRight
             ? sidePadding
             : backspaceRailWidth + spacing)
@@ -2526,7 +2527,12 @@ struct KeyboardView: View {
         case .globeSwipeDown:
             state.decreaseHeight()
         case .globeCircle:
-            state.toggleCommandBarSide()
+            // Split, each half's globe flips that half's backspace and return.
+            if isSplitShown, state.keyHighlight.isOnMirror {
+                state.splitRightRailOnRight.toggle()
+            } else {
+                state.toggleCommandBarSide()
+            }
         case .globeBackAndForth:
             state.toggleSplit(currentlySplit: isSplitShown)
         }

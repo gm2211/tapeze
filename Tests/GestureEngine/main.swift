@@ -147,14 +147,14 @@ func sizing(_ mode: SplitKeyboardMode, width: CGFloat) -> SplitSizing {
     SplitSizing.resolve(mode: mode, totalWidth: width, fullKeyWidth: keyWidth, fullRailWidth: 78, spacing: 2)
 }
 func split(
-    width: CGFloat, railOnRight: Bool = true, mode splitMode: SplitKeyboardMode = .wideScreens,
-    offsets: SplitHalfOffsets = .zero
+    width: CGFloat, railOnRight: Bool = true, rightRailOnRight: Bool = false,
+    mode splitMode: SplitKeyboardMode = .wideScreens, offsets: SplitHalfOffsets = .zero
 ) -> SplitMirrorLayout? {
     let size = sizing(splitMode, width: width)
     return SplitMirrorLayout.make(
         enabled: size.isSplit, totalWidth: width, keyWidth: size.keyWidth, spacing: 2,
         mainGridWidth: size.keyWidth * 3 + 4, railWidth: size.railWidth,
-        primaryRailOnRight: railOnRight, offsets: offsets
+        primaryRailOnRight: railOnRight, mirrorRailOnRight: rightRailOnRight, offsets: offsets
     )
 }
 func mode(_ layout: SplitMirrorLayout?) -> String { layout == nil ? "single" : "split" }
@@ -193,13 +193,19 @@ if let mirror = split(width: 1000) {
 if let mirror = split(width: 393, mode: .always) {
     expect("a 12pt squeezed gap gets no tool column", "\(mirror.toolColumn(height: 294, mode: .widen) == nil)", "true")
 }
-if let mirror = split(width: 1000, railOnRight: false) {
-    // Primary (right): rail 682...760, grid 762...1000. Mirror (left): grid 0...238, rail 240...318.
-    expect("rail-left primary is the right half", "\(mirror.primaryGridX)", "762.0")
-    expect("rail-left primary puts the mirror rail on its inner right", "\(mirror.railX),\(mirror.railOnRight)", "240.0,true")
-    expect("its grid touch maps onto the primary grid", "\(100 + mirror.offset(forX: 100))", "862.0")
-    expect("its rail touch maps onto the primary rail", "\(250 + mirror.offset(forX: 250))", "692.0")
-    expect("rail-left primary: gap still runs between the halves", "\(mirror.gapMinX),\(mirror.gapMaxX)", "318.0,682.0")
+if let mirror = split(width: 1000, railOnRight: false, rightRailOnRight: false) {
+    // Both rails left. Primary (left): rail 0...78, grid 80...318. Mirror (right): rail 682...760, grid 762...1000.
+    expect("both rails left: the left half is still the primary", "\(mirror.primaryGridX)", "80.0")
+    expect("both rails left: mirror rail on its left", "\(mirror.railX),\(mirror.railOnRight)", "682.0,false")
+    expect("both rails left: grid touch maps onto the primary grid", "\(800 + mirror.offset(forX: 800))", "118.0")
+    expect("both rails left: rail touch maps onto the primary rail", "\(700 + mirror.offset(forX: 700))", "18.0")
+    expect("both rails left: gap still runs between the halves", "\(mirror.gapMinX),\(mirror.gapMaxX)", "318.0,682.0")
+}
+if let mirror = split(width: 1000, railOnRight: true, rightRailOnRight: true) {
+    // The default: both rails right. Primary: grid 0...238, rail 240...318. Mirror: grid 682...920, rail 922...1000.
+    expect("both rails right: mirror rail on the outer right edge", "\(mirror.railX),\(mirror.gridX),\(mirror.railOnRight)", "922.0,682.0,true")
+    expect("both rails right: grid touch maps onto the primary grid", "\(700 + mirror.offset(forX: 700))", "18.0")
+    expect("both rails right: rail touch maps onto the primary rail", "\(950 + mirror.offset(forX: 950))", "268.0")
 }
 
 print("dragging the split halves")
@@ -559,7 +565,7 @@ final class SplitSim {
         let mirror = SplitMirrorLayout.make(
             enabled: size.isSplit, totalWidth: width, keyWidth: size.keyWidth, spacing: 2,
             mainGridWidth: size.keyWidth * 3 + 4, railWidth: size.railWidth,
-            primaryRailOnRight: railOnRight
+            primaryRailOnRight: railOnRight, mirrorRailOnRight: railOnRight
         )
         self.mirror = mirror
         let gridX = mirror?.primaryGridX ?? (railOnRight ? width - gridWidth - 2 - rail : rail + 2)
@@ -731,9 +737,9 @@ let splitConfigs: [(name: String, width: CGFloat, mode: SplitKeyboardMode)] = [
 for config in splitConfigs {
     for railOnRight in [true, false] {
         for onMirror in [false, true] {
-            // Rails are on the inner side: a rail-on-right primary is the left half.
-            let side = (railOnRight == onMirror) ? "right" : "left"
-            let name = "\(config.name), \(side) half (\(onMirror ? "mirror" : "primary"))"
+            // The left half is the primary; both halves' rails on the same side.
+            let side = onMirror ? "right" : "left"
+            let name = "\(config.name), rails \(railOnRight ? "right" : "left"), \(side) half"
             func sim() -> SplitSim { SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode) }
 
             // The reported bug: "original" on one half. Reaching for "a" brings
