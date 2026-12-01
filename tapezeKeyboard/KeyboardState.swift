@@ -75,6 +75,9 @@ class KeyboardState: ObservableObject {
     /// Where the split halves were dragged to, saved per ScreenConfiguration
     /// as [left, right] inward offsets in points.
     static let splitHalfOffsetsDefaultsKey = "splitHalfOffsetsByScreen"
+    /// Which side of the split keyboard's right half its backspace and
+    /// return sit on. The left half uses `commandBarOnRight`.
+    static let splitRightRailOnRightDefaultsKey = "splitRightHalfRailOnRight"
     /// Written by the keyboard whenever it appears with Full Access. Without
     /// Full Access iOS hides the shared app group from the keyboard, so it
     /// cannot read the app's settings (color, edge softness, trail) and this
@@ -144,6 +147,15 @@ class KeyboardState: ObservableObject {
 
     /// Dragged split-half positions, keyed by ScreenConfiguration.
     @Published private(set) var splitHalfOffsetsByScreen: [String: SplitHalfOffsets] = [:]
+    /// Backspace/return side of the split keyboard's right half; a circle
+    /// on that half's globe flips it. Defaults to the right, like the left half.
+    @Published var splitRightRailOnRight: Bool = true {
+        didSet {
+            if persistsSettings {
+                Self.settingsDefaults.set(splitRightRailOnRight, forKey: Self.splitRightRailOnRightDefaultsKey)
+            }
+        }
+    }
     /// True while holding the globe has the split halves following the finger.
     @Published var isRepositioningSplit = false
 
@@ -267,6 +279,9 @@ class KeyboardState: ObservableObject {
         if !isPreview {
             splitChoices = Self.storedSplitChoices()
             splitHalfOffsetsByScreen = Self.storedSplitHalfOffsets()
+            if Self.settingsDefaults.object(forKey: Self.splitRightRailOnRightDefaultsKey) != nil {
+                splitRightRailOnRight = Self.settingsDefaults.bool(forKey: Self.splitRightRailOnRightDefaultsKey)
+            }
         }
 
         if isPreview || Self.settingsDefaults.object(forKey: Self.showCenterLabelsDefaultsKey) == nil {

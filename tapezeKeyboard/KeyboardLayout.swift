@@ -592,10 +592,10 @@ struct SplitHalfOffsets: Equatable {
 /// Where the split keyboard's two halves sit, and how touches on the mirror
 /// half map onto the primary half that owns the hit regions.
 ///
-/// Each half keeps its backspace rail (and return corner) on its inner side,
-/// toward the middle, so the letter grid runs right to the outer edge: the
-/// thumbs rest on each half's middle column, not its outer one. Which half
-/// is the primary follows the rail: a rail-on-right half is the left half.
+/// Each half has its own backspace rail (and return corner) side, picked by
+/// drawing a circle on that half's globe; both default to the right. The
+/// left half is always the primary, whose rail side is the keyboard's
+/// `commandBarOnRight`; the right half is the mirror.
 struct SplitMirrorLayout: Equatable {
     /// Left edge of the primary half's 3x3 grid.
     let primaryGridX: CGFloat
@@ -605,7 +605,7 @@ struct SplitMirrorLayout: Equatable {
     let railX: CGFloat
     let railWidth: CGFloat
     let spacing: CGFloat
-    /// The mirror's rail is on the side opposite the primary's.
+    /// The mirror (right) half's rail side.
     let railOnRight: Bool
     /// Shift from a mirror grid / space-bar point to the primary one.
     let gridOffset: CGFloat
@@ -664,6 +664,7 @@ struct SplitMirrorLayout: Equatable {
         mainGridWidth: CGFloat,
         railWidth: CGFloat,
         primaryRailOnRight: Bool,
+        mirrorRailOnRight: Bool,
         offsets requested: SplitHalfOffsets = .zero
     ) -> SplitMirrorLayout? {
         let halfWidth = mainGridWidth + spacing + railWidth
@@ -679,22 +680,22 @@ struct SplitMirrorLayout: Equatable {
             minimumGap: min(minimumDraggedGap, totalWidth - halfWidth * 2)
         )
 
-        // Left half: grid, then its rail on the inner (right) side.
+        // Each half: grid then rail, or rail then grid.
+        func place(minX: CGFloat, railOnRight: Bool) -> (grid: CGFloat, rail: CGFloat) {
+            railOnRight
+                ? (minX, minX + mainGridWidth + spacing)
+                : (minX + railWidth + spacing, minX)
+        }
         let leftMinX = offsets.left
-        let leftGridX = leftMinX
-        let leftRailX = leftMinX + mainGridWidth + spacing
-        // Right half: its rail on the inner (left) side, then the grid.
         let rightMinX = totalWidth - halfWidth - offsets.right
-        let rightRailX = rightMinX
-        let rightGridX = rightMinX + railWidth + spacing
-
-        // The rail-on-right half is the left one.
-        let primaryIsLeft = primaryRailOnRight
-        let primaryGridX = primaryIsLeft ? leftGridX : rightGridX
-        let primaryRailX = primaryIsLeft ? leftRailX : rightRailX
-        let mirrorGridX = primaryIsLeft ? rightGridX : leftGridX
-        let mirrorRailX = primaryIsLeft ? rightRailX : leftRailX
-        let mirrorMinX = primaryIsLeft ? rightMinX : leftMinX
+        // The left half is the primary, the right half the mirror.
+        let primary = place(minX: leftMinX, railOnRight: primaryRailOnRight)
+        let mirror = place(minX: rightMinX, railOnRight: mirrorRailOnRight)
+        let primaryGridX = primary.grid
+        let primaryRailX = primary.rail
+        let mirrorGridX = mirror.grid
+        let mirrorRailX = mirror.rail
+        let mirrorMinX = rightMinX
 
         return SplitMirrorLayout(
             primaryGridX: primaryGridX,
@@ -702,7 +703,7 @@ struct SplitMirrorLayout: Equatable {
             railX: mirrorRailX,
             railWidth: railWidth,
             spacing: spacing,
-            railOnRight: !primaryRailOnRight,
+            railOnRight: mirrorRailOnRight,
             gridOffset: primaryGridX - mirrorGridX,
             railOffset: primaryRailX - mirrorRailX,
             minX: mirrorMinX,
