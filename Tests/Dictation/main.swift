@@ -1,0 +1,149 @@
+import Foundation
+
+// Dictation text regression tests. Run with scripts/test-dictation.sh.
+
+var passed = 0
+var failed = 0
+
+func check(_ condition: Bool, _ name: String, _ detail: @autoclosure () -> String = "") {
+    if condition {
+        passed += 1
+    } else {
+        failed += 1
+        print("FAIL \(name) \(detail())")
+    }
+}
+
+func equal<T: Equatable>(_ actual: T, _ expected: T, _ name: String) {
+    check(actual == expected, name, "expected \(expected), got \(actual)")
+}
+
+/// A text field the way a keyboard sees it: text before the cursor, text
+/// after, and only backspace and insert to change it.
+struct Field {
+    var before: String
+    var after: String = ""
+    mutating func deleteBackward() { if !before.isEmpty { before.removeLast() } }
+    mutating func insert(_ text: String) { before += text }
+    var text: String { before + after }
+}
+
+/// Applies a dictation update the way KeyboardViewController does.
+func apply(_ field: inout Field, typed: inout String, target: String) -> Bool {
+    guard let plan = DictationText.safeEdit(typed: typed, target: target, contextBefore: field.before) else {
+        typed = ""
+        return false
+    }
+    for _ in 0..<plan.delete { field.deleteBackward() }
+    field.insert(plan.insert)
+    typed = target
+    return true
+}
+
+// MARK: Discard leaves hand-typed text alone
+
+do {
+    // Type by hand, dictate, discard: back to exactly what was typed.
+    var field = Field(before: "Dear Sam,", after: " thanks")
+    var typed = ""
+    _ = apply(&field, typed: &typed, target: " I think")
+    _ = apply(&field, typed: &typed, target: " I think we should")
+    equal(field.text, "Dear Sam, I think we should thanks", "dictation lands at the cursor")
+    _ = apply(&field, typed: &typed, target: "")
+    equal(field.text, "Dear Sam, thanks", "discard restores the hand-typed text")
+}
+
+do {
+    // The host's smart punctuation turned "..." into "…": the field is now
+    // two characters shorter than what we typed. Discarding must not
+    // backspace into the person's own text.
+    var field = Field(before: "Hand typed. Wait...")
+    var typed = " Wait..."
+    field.before = "Hand typed. Wait…"
+    let ok = apply(&field, typed: &typed, target: "")
+    check(!ok, "mismatch refuses to delete")
+    equal(field.text, "Hand typed. Wait…", "mismatch leaves the field untouched")
+}
+
+do {
+    // The person moved the cursor into their own text mid-dictation.
+    var field = Field(before: "My own words", after: " more dictated text")
+    var typed = " more dictated text"
+    let ok = apply(&field, typed: &typed, target: "")
+    check(!ok, "moved cursor refuses to delete")
+    equal(field.text, "My own words more dictated text", "moved cursor leaves the field untouched")
+}
+
+do {
+    // Appending is always safe, even when the field can't be checked.
+    let plan = DictationText.safeEdit(typed: "hello", target: "hello there", contextBefore: nil)
+    check(plan?.delete == 0 && plan?.insert == " there", "append without context is allowed")
+    check(DictationText.safeEdit(typed: "hello", target: "help", contextBefore: nil) == nil,
+          "delete without context is refused")
+}
+
+do {
+    // iOS gives keyboards only the end of a long text before the cursor.
+    let typed = " this is a long dictation that goes on and on"
+    let plan = DictationText.safeEdit(typed: typed, target: " this is a long dictation that goes on and off",
+                                      contextBefore: "goes on and on")
+    check(plan != nil, "truncated context that matches the end is trusted")
+}
+
+do {
+    // A revision rewrites the end of the phrase in place.
+    var field = Field(before: "Note:")
+    var typed = ""
+    _ = apply(&field, typed: &typed, target: " ice cream")
+    _ = apply(&field, typed: &typed, target: " I scream")
+    equal(field.text, "Note: I scream", "revisions replace only dictated text")
+}
+
+// MARK: Normalizing what we type
+
+equal(DictationText.normalized("Wait... what"), "Wait… what", "three dots become an ellipsis")
+equal(DictationText.normalized("..."), "", "a lone pause ellipsis is dropped")
+equal(DictationText.normalized("…"), "", "a lone ellipsis character is dropped")
+equal(DictationText.normalized("so … then"), "so then", "a pause ellipsis between phrases is dropped")
+equal(DictationText.normalized("and then..."), "and then", "a trailing pause ellipsis is dropped")
+equal(DictationText.normalized("well -- ok"), "well — ok", "double hyphen becomes an em dash")
+equal(DictationText.normalized("Hello there."), "Hello there.", "ordinary text is unchanged")
+
+// MARK: Spacing and case
+
+equal(DictationText.leadingSpace(after: "word"), " ", "space after a word")
+equal(DictationText.leadingSpace(after: "word "), "", "no double space")
+equal(DictationText.leadingSpace(after: nil), "", "no space at the start")
+check(DictationText.continuesSentence(after: "and then"), "mid-sentence continues")
+check(!DictationText.continuesSentence(after: "Done."), "after a full stop starts fresh")
+equal(DictationText.lowercasingFirstWord("Hello there"), "hello there", "lowercases the first word")
+equal(DictationText.lowercasingFirstWord("I think"), "I think", "keeps I")
+equal(DictationText.lowercasingFirstWord("NASA said"), "NASA said", "keeps acronyms")
+
+// MARK: Pauses keep earlier sentences
+
+do {
+    var accumulator = TranscriptAccumulator()
+    for partial in ["Hello", "Hello there", "Hello there how are you", "Second", "Second sentence here"] {
+        accumulator.update(partial: partial, utteranceEnded: false)
+    }
+    equal(accumulator.text, "Hello there how are you Second sentence here", "restart after a pause appends")
+}
+
+do {
+    var accumulator = TranscriptAccumulator()
+    for partial in ["Ice cream", "I scream for ice cream"] {
+        accumulator.update(partial: partial, utteranceEnded: false)
+    }
+    equal(accumulator.text, "I scream for ice cream", "a short revision is not a restart")
+}
+
+do {
+    var accumulator = TranscriptAccumulator()
+    accumulator.update(partial: "First part.", utteranceEnded: true)
+    accumulator.update(partial: "Second", utteranceEnded: false)
+    equal(accumulator.text, "First part. Second", "an ended utterance is kept")
+}
+
+print("\(passed) passed, \(failed) failed")
+exit(failed == 0 ? 0 : 1)

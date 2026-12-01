@@ -117,82 +117,7 @@ enum DictationBridge {
             .deliverImmediately
         )
     }
-
-    // MARK: Text
-
-    /// The leading text to put before dictation that follows `before`, so it
-    /// doesn't run into the previous word.
-    static func leadingSpace(after before: String?) -> String {
-        guard let last = before?.last, !last.isWhitespace else { return "" }
-        return " "
-    }
-
-    /// How to turn `old` into `new` in a text field with only backspace and
-    /// insert: how many characters to delete, then what to type.
-    static func edit(from old: String, to new: String) -> (delete: Int, insert: String) {
-        let common = zip(old, new).prefix { $0 == $1 }.count
-        return (old.count - common, String(new.dropFirst(common)))
-    }
 }
-
-/// Builds one session's text from a recognizer that starts over after a
-/// pause. `SFSpeechRecognizer`'s on-device model does that: after you stop
-/// and start talking again, its partial results hold only the new phrase,
-/// which used to replace the sentence before it.
-struct TranscriptAccumulator {
-    /// Phrases that are done.
-    private(set) var committed = ""
-    /// The phrase being recognized now.
-    private(set) var current = ""
-
-    var text: String { Self.join(committed, current) }
-
-    /// `partial` is the recognizer's latest text. `utteranceEnded` is true
-    /// when the recognizer says this phrase is complete.
-    mutating func update(partial: String, utteranceEnded: Bool) {
-        if Self.isRestart(from: current, to: partial) {
-            committed = Self.join(committed, current)
-        }
-        current = partial
-        if utteranceEnded {
-            committed = Self.join(committed, current)
-            current = ""
-        }
-    }
-
-    /// True when `new` is a fresh phrase rather than a revision of `old`.
-    /// Revisions keep how the phrase began; a restart doesn't.
-    static func isRestart(from old: String, to new: String) -> Bool {
-        let oldWords = words(old), newWords = words(new)
-        guard !oldWords.isEmpty, !newWords.isEmpty else { return false }
-        let checked = min(3, oldWords.count, newWords.count)
-        let sameStart = oldWords.prefix(checked) == newWords.prefix(checked)
-        if !sameStart {
-            // A short phrase whose first word changed is usually the
-            // recognizer revising itself ("Ice cream" → "I scream"), unless
-            // it had already ended the sentence.
-            let oldEndedSentence = old.trimmingCharacters(in: .whitespaces).last.map { ".?!".contains($0) } ?? false
-            return oldWords.count >= 3 || oldEndedSentence
-        }
-        // Same opening words, but far shorter: a new phrase that happens to
-        // start the same way ("I think … I think").
-        return newWords.count <= checked && oldWords.count >= checked + 4
-    }
-
-    static func join(_ a: String, _ b: String) -> String {
-        if a.isEmpty { return b }
-        if b.isEmpty { return a }
-        return a + " " + b
-    }
-
-    private static func words(_ text: String) -> [String] {
-        text.lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
-            .filter { !$0.isEmpty }
-    }
-}
-
 
 /// iOS 26's `SpeechTranscriber` model for the device's language, which the
 /// keyboard prefers over `SFSpeechRecognizer` for accuracy.
@@ -208,7 +133,9 @@ enum SpeechModel {
         SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
-            reportingOptions: [.volatileResults],
+            // fastResults trades a little accuracy for lower latency, so
+            // words show up while you're still speaking.
+            reportingOptions: [.volatileResults, .fastResults],
             attributeOptions: []
         )
     }
