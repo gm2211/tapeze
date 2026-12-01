@@ -571,21 +571,27 @@ struct SplitHalfOffsets: Equatable {
 
     static let zero = SplitHalfOffsets(left: 0, right: 0)
 
-    /// Offsets that keep both halves on screen and apart: never past the
-    /// outer edge, and always leaving `minimumGap` between the halves.
-    /// When both ask for more room than there is, each gives up the same
-    /// share, so the one being dragged stops at the other.
-    func clamped(totalWidth: CGFloat, halfWidth: CGFloat, minimumGap: CGFloat) -> SplitHalfOffsets {
+    /// Offsets that keep both halves on screen and apart: never further
+    /// out than the outer edge plus `bleed` (screen the window has beyond
+    /// the input view, which a half may move into), and always leaving
+    /// `minimumGap` between the halves. When both ask for more room than
+    /// there is, each gives up the same share of what it asked for.
+    func clamped(
+        totalWidth: CGFloat, halfWidth: CGFloat, minimumGap: CGFloat, bleed: SplitHalfOffsets = .zero
+    ) -> SplitHalfOffsets {
+        let bl = max(bleed.left, 0), br = max(bleed.right, 0)
         let room = max(totalWidth - halfWidth * 2 - minimumGap, 0)
-        var l = min(max(left, 0), room)
-        var r = min(max(right, 0), room)
-        let excess = l + r - room
+        // Travel from each half's furthest-out spot.
+        let span = room + bl + br
+        var a = min(max(left + bl, 0), span)
+        var b = min(max(right + br, 0), span)
+        let excess = a + b - span
         if excess > 0 {
-            let total = l + r
-            l -= excess * l / total
-            r -= excess * r / total
+            let total = a + b
+            a -= excess * a / total
+            b -= excess * b / total
         }
-        return SplitHalfOffsets(left: l, right: r)
+        return SplitHalfOffsets(left: a - bl, right: b - br)
     }
 }
 
@@ -622,6 +628,8 @@ struct SplitMirrorLayout: Equatable {
     /// One half's width: grid, gap, rail.
     let halfWidth: CGFloat
     let totalWidth: CGFloat
+    /// Screen beyond each side of the input view that the halves may use.
+    let bleed: SplitHalfOffsets
 
     /// Left half's extent (grid + rail).
     var leftHalf: ClosedRange<CGFloat> { offsets.left...(offsets.left + halfWidth) }
@@ -665,7 +673,8 @@ struct SplitMirrorLayout: Equatable {
         railWidth: CGFloat,
         primaryRailOnRight: Bool,
         mirrorRailOnRight: Bool,
-        offsets requested: SplitHalfOffsets = .zero
+        offsets requested: SplitHalfOffsets = .zero,
+        bleed: SplitHalfOffsets = .zero
     ) -> SplitMirrorLayout? {
         let halfWidth = mainGridWidth + spacing + railWidth
         // `SplitSizing` decides whether to split; this only refuses overlap.
@@ -677,7 +686,8 @@ struct SplitMirrorLayout: Equatable {
         let offsets = requested.clamped(
             totalWidth: totalWidth,
             halfWidth: halfWidth,
-            minimumGap: min(minimumDraggedGap, totalWidth - halfWidth * 2)
+            minimumGap: min(minimumDraggedGap, totalWidth - halfWidth * 2),
+            bleed: bleed
         )
 
         // Each half: grid then rail, or rail then grid.
@@ -712,21 +722,26 @@ struct SplitMirrorLayout: Equatable {
             gapMaxX: rightMinX,
             offsets: offsets,
             halfWidth: halfWidth,
-            totalWidth: totalWidth
+            totalWidth: totalWidth,
+            bleed: bleed
         )
     }
 
     /// The offsets after dragging one half `dx` points from where it was at
     /// `start`. The other half stays where it is now; the dragged one stops
-    /// at the outer edge and short of the other half.
+    /// at the screen edge (the input view's edge plus any bleed) and short
+    /// of the other half.
     func dragging(left isLeft: Bool, from start: SplitHalfOffsets, by dx: CGFloat) -> SplitHalfOffsets {
         let free = max(totalWidth - halfWidth * 2, 0)
         let room = max(free - min(Self.minimumDraggedGap, free), 0)
+        // Furthest out each half may go. `0 - x`, not `-x`: with no bleed,
+        // `-x` is -0.0, which a half stopped at the edge would then report.
+        let outL = 0 - max(bleed.left, 0), outR = 0 - max(bleed.right, 0)
         if isLeft {
-            let left = min(max(start.left + dx, 0), max(room - offsets.right, 0))
+            let left = min(max(start.left + dx, outL), max(room - offsets.right, outL))
             return SplitHalfOffsets(left: left, right: offsets.right)
         }
-        let right = min(max(start.right - dx, 0), max(room - offsets.left, 0))
+        let right = min(max(start.right - dx, outR), max(room - offsets.left, outR))
         return SplitHalfOffsets(left: offsets.left, right: right)
     }
 
