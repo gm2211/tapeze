@@ -1,0 +1,133 @@
+import Foundation
+
+/// The text side of dictation, kept free of UIKit and Speech so it can be
+/// tested on its own (scripts/test-dictation.sh).
+enum DictationText {
+    /// The leading text to put before dictation that follows `before`, so it
+    /// doesn't run into the previous word.
+    static func leadingSpace(after before: String?) -> String {
+        guard let last = before?.last, !last.isWhitespace else { return "" }
+        return " "
+    }
+
+    /// True when text dictated after `before` lands mid-sentence: there's
+    /// text, and it doesn't end a sentence or a line.
+    static func continuesSentence(after before: String?) -> Bool {
+        guard let trimmed = before?.trimmingCharacters(in: .whitespaces), let last = trimmed.last else { return false }
+        return !".!?\n:;".contains(last)
+    }
+
+    /// "Hello there" → "hello there", leaving "I", "I'm" and acronyms alone.
+    static func lowercasingFirstWord(_ text: String) -> String {
+        guard let first = text.first, first.isUppercase else { return text }
+        let word = text.prefix { !$0.isWhitespace }
+        let rest = word.dropFirst()
+        if word == "I" || word.hasPrefix("I'") || word.hasPrefix("I’") { return text }
+        if let second = rest.first, second.isUppercase { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
+    /// How to turn `old` into `new` in a text field with only backspace and
+    /// insert: how many characters to delete, then what to type.
+    static func edit(from old: String, to new: String) -> (delete: Int, insert: String) {
+        let common = zip(old, new).prefix { $0 == $1 }.count
+        return (old.count - common, String(new.dropFirst(common)))
+    }
+
+    // MARK: Safe edits
+
+    /// How to change the field from `typed` (what this dictation put there)
+    /// to `target`, or nil when that isn't safe.
+    ///
+    /// Deleting is only safe when the text right before the cursor is still
+    /// what we typed. Hosts can change it under us (smart punctuation turns
+    /// "..." into "…", the person moves the cursor or edits), and then
+    /// backspacing a counted number of characters eats their own words.
+    /// That's how discarding a dictation garbled hand-typed text. Appending
+    /// never deletes, so it's always allowed.
+    static func safeEdit(typed: String, target: String, contextBefore: String?) -> (delete: Int, insert: String)? {
+        let plan = edit(from: typed, to: target)
+        if plan.delete == 0 { return plan }
+        guard let context = contextBefore else { return nil }
+        if context.hasSuffix(typed) { return plan }
+        // iOS hands keyboards only part of the text before the cursor, which
+        // can be shorter than a long dictation.
+        if !context.isEmpty, context.count < typed.count, typed.hasSuffix(context) { return plan }
+        return nil
+    }
+
+    /// Recognizer text as it should go into the field: written the way host
+    /// apps' smart punctuation would leave it, so the field keeps exactly
+    /// what we typed, and with a pause's lone "..." dropped.
+    static func normalized(_ text: String) -> String {
+        var text = text
+            .replacingOccurrences(of: "...", with: "…")
+            .replacingOccurrences(of: "--", with: "—")
+        // A long pause can come back as just "…"; it isn't something said.
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.allSatisfy({ $0 == "…" || $0 == "." }) { return "" }
+        // Ellipses the recognizer puts between phrases for a pause.
+        while let range = text.range(of: " … ") { text.replaceSubrange(range, with: " ") }
+        if text.hasSuffix(" …") { text.removeLast(2) }
+        if text.hasSuffix("…"), text.count > 1 { text.removeLast() }
+        return text
+    }
+}
+
+/// Builds one session's text from a recognizer that starts over after a
+/// pause. `SFSpeechRecognizer`'s on-device model does that: after you stop
+/// and start talking again, its partial results hold only the new phrase,
+/// which used to replace the sentence before it.
+struct TranscriptAccumulator {
+    /// Phrases that are done.
+    private(set) var committed = ""
+    /// The phrase being recognized now.
+    private(set) var current = ""
+
+    var text: String { Self.join(committed, current) }
+
+    /// `partial` is the recognizer's latest text. `utteranceEnded` is true
+    /// when the recognizer says this phrase is complete.
+    mutating func update(partial: String, utteranceEnded: Bool) {
+        if Self.isRestart(from: current, to: partial) {
+            committed = Self.join(committed, current)
+        }
+        current = partial
+        if utteranceEnded {
+            committed = Self.join(committed, current)
+            current = ""
+        }
+    }
+
+    /// True when `new` is a fresh phrase rather than a revision of `old`.
+    /// Revisions keep how the phrase began; a restart doesn't.
+    static func isRestart(from old: String, to new: String) -> Bool {
+        let oldWords = words(old), newWords = words(new)
+        guard !oldWords.isEmpty, !newWords.isEmpty else { return false }
+        let checked = min(3, oldWords.count, newWords.count)
+        let sameStart = oldWords.prefix(checked) == newWords.prefix(checked)
+        if !sameStart {
+            // A short phrase whose first word changed is usually the
+            // recognizer revising itself ("Ice cream" → "I scream"), unless
+            // it had already ended the sentence.
+            let oldEndedSentence = old.trimmingCharacters(in: .whitespaces).last.map { ".?!".contains($0) } ?? false
+            return oldWords.count >= 3 || oldEndedSentence
+        }
+        // Same opening words, but far shorter: a new phrase that happens to
+        // start the same way ("I think … I think").
+        return newWords.count <= checked && oldWords.count >= checked + 4
+    }
+
+    static func join(_ a: String, _ b: String) -> String {
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return a + " " + b
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+            .filter { !$0.isEmpty }
+    }
+}

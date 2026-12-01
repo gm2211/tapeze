@@ -49,37 +49,44 @@ class KeyboardViewController: UIInputViewController {
         let keyboardView = KeyboardView(
             state: keyboardState,
             onCharacter: { [weak self] char in
+                self?.dictationWillType()
                 self?.recordTypedForDebug(char)
                 self?.textDocumentProxy.insertText(char)
                 self?.editHistory.recordInsert(char)
                 self?.scheduleInputContextUpdate()
             },
             onBackspace: { [weak self] in
+                self?.dictationWillType()
                 self?.recordTypedForDebug("⌫")
                 self?.recordBackspace()
                 self?.textDocumentProxy.deleteBackward()
                 self?.scheduleInputContextUpdate()
             },
             onDeleteWord: { [weak self] in
+                self?.dictationWillType()
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
             },
             onDeleteLine: { [weak self] in
+                self?.dictationWillType()
                 self?.deleteCurrentLineBeforeCursor()
                 self?.scheduleInputContextUpdate()
             },
             onEnter: { [weak self] in
+                self?.dictationWillType()
                 self?.textDocumentProxy.insertText("\n")
                 self?.editHistory.recordInsert("\n")
                 self?.scheduleInputContextUpdate()
             },
             onMoveCursor: { [weak self] offset in
+                self?.dictationWillType()
                 self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
                 // Steps are replayed at the cursor, so they no longer line up.
                 self?.editHistory.reset()
                 self?.scheduleInputContextUpdate()
             },
             onMoveCursorByWord: { [weak self] words in
+                self?.dictationWillType()
                 self?.moveCursor(byWords: words)
                 self?.scheduleInputContextUpdate()
             },
@@ -131,10 +138,12 @@ class KeyboardViewController: UIInputViewController {
         view.addSubview(hc.view)
         hc.didMove(toParent: self)
 
+        let hostTopConstraint = hc.view.topAnchor.constraint(equalTo: view.topAnchor)
+        self.hostTopConstraint = hostTopConstraint
         NSLayoutConstraint.activate([
             hc.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hc.view.topAnchor.constraint(equalTo: view.topAnchor),
+            hostTopConstraint,
             hc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
@@ -167,6 +176,15 @@ class KeyboardViewController: UIInputViewController {
     // MARK: - Dictation
 
     private let dictationModel = DictationOverlayModel()
+    /// The dictation strip sits above the keys, which move down by this much
+    /// and stay usable.
+    private static let dictationStripHeight: CGFloat = 60
+    private var hostTopConstraint: NSLayoutConstraint?
+    private var touchSurfaceTopConstraint: NSLayoutConstraint?
+    /// Something was dictated this session (even if typing since committed it).
+    private var dictatedAnything = false
+    /// The next phrase starts mid-sentence, so its capital letter goes.
+    private var dictationLowercasesFirst = false
     private var dictationOverlay: UIHostingController<DictationOverlayView>?
     /// The app's session this keyboard is typing into, if any.
     private var dictationSession: Int?
@@ -188,10 +206,6 @@ class KeyboardViewController: UIInputViewController {
             state: keyboardState,
             onDone: { [weak self] in self?.finishDictation() },
             onCancel: { [weak self] in self?.cancelDictation() },
-            onSend: { [weak self] in
-                self?.finishDictation()
-                self?.textDocumentProxy.insertText("\n")
-            },
             onOpenApp: { [weak self] in self?.dictateInApp() }
         ))
         overlay.view.translatesAutoresizingMaskIntoConstraints = false
@@ -207,7 +221,7 @@ class KeyboardViewController: UIInputViewController {
             overlay.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             overlay.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             overlay.view.topAnchor.constraint(equalTo: view.topAnchor),
-            overlay.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            overlay.view.heightAnchor.constraint(equalToConstant: Self.dictationStripHeight),
         ])
         dictationOverlay = overlay
 
@@ -222,7 +236,7 @@ class KeyboardViewController: UIInputViewController {
         }
         inKeyboardDictation.onTranscript = { [weak self] text in
             guard let self, self.isDictatingInKeyboard else { return }
-            self.dictationModel.transcript = text
+            self.dictationModel.transcript = DictationText.normalized(text)
             self.replaceDictatedText(with: text)
         }
         inKeyboardDictation.onEnded = { [weak self] failure in
@@ -258,9 +272,10 @@ class KeyboardViewController: UIInputViewController {
 
     private func startDictationInKeyboard() {
         isDictatingInKeyboard = true
+        dictatedAnything = false
         dictationSession = nil
         dictationTyped = ""
-        dictationLeadingSpace = DictationBridge.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
+        dictationLeadingSpace = DictationText.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
         showDictationOverlay(waitingForMic: true, pollsApp: false)
         inKeyboardDictation.start()
     }
@@ -270,7 +285,7 @@ class KeyboardViewController: UIInputViewController {
         // for (an interruption, the recognizer giving up).
         guard isDictatingInKeyboard else { return }
         isDictatingInKeyboard = false
-        let typedNothing = dictationTyped.isEmpty
+        let typedNothing = dictationTyped.isEmpty && !dictatedAnything
         endDictationSession()
         if let failure, typedNothing {
             // Stay in the keyboard and say why, rather than jump to the app
@@ -339,7 +354,7 @@ class KeyboardViewController: UIInputViewController {
             dictationSession = status.session
             lastHandledDictationSession = status.session
             dictationTyped = ""
-            dictationLeadingSpace = DictationBridge.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
+            dictationLeadingSpace = DictationText.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
             showDictationOverlay(waitingForMic: false)
         }
 
@@ -372,8 +387,33 @@ class KeyboardViewController: UIInputViewController {
     }
 
     private func replaceDictatedText(with transcript: String) {
+        var transcript = DictationText.normalized(transcript)
+        if dictationTyped.isEmpty, !transcript.isEmpty {
+            // A new phrase: fit it to what's in the field now, which may
+            // include text typed since the last phrase.
+            let before = textDocumentProxy.documentContextBeforeInput
+            dictationLeadingSpace = DictationText.leadingSpace(after: before)
+            dictationLowercasesFirst = DictationText.continuesSentence(after: before)
+        }
+        if dictationLowercasesFirst {
+            transcript = DictationText.lowercasingFirstWord(transcript)
+        }
         let target = transcript.isEmpty ? "" : dictationLeadingSpace + transcript
-        let edit = DictationBridge.edit(from: dictationTyped, to: target)
+        guard let edit = DictationText.safeEdit(
+            typed: dictationTyped,
+            target: target,
+            contextBefore: textDocumentProxy.documentContextBeforeInput
+        ) else {
+            // The field no longer ends with what we typed (the cursor moved,
+            // or the app rewrote it). Never backspace blind: leave the text
+            // as it is, and if still listening, carry on with a new phrase.
+            dictationTyped = ""
+            if isDictatingInKeyboard, !target.isEmpty {
+                dictatedAnything = true
+                inKeyboardDictation.commitAndContinue()
+            }
+            return
+        }
         guard edit.delete > 0 || !edit.insert.isEmpty else { return }
         for _ in 0..<edit.delete { textDocumentProxy.deleteBackward() }
         if !edit.insert.isEmpty { textDocumentProxy.insertText(edit.insert) }
@@ -391,6 +431,7 @@ class KeyboardViewController: UIInputViewController {
         dictationModel.isWaitingForMic = waitingForMic
         dictationModel.isVisible = true
         dictationOverlay?.view.isHidden = false
+        setKeysMadeRoomForStrip(true)
         dictationPollTimer?.invalidate()
         dictationPollTimer = nil
         guard pollsApp else { return }
@@ -400,9 +441,32 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func setKeysMadeRoomForStrip(_ makeRoom: Bool) {
+        let inset = makeRoom ? Self.dictationStripHeight : 0
+        guard hostTopConstraint?.constant != inset else { return }
+        hostTopConstraint?.constant = inset
+        touchSurfaceTopConstraint?.constant = inset
+        hostingController?.view.alpha = makeRoom ? 0.8 : 1
+    }
+
+    /// A key is about to type. Mid-dictation, keep the mic on: what was said
+    /// stays put, the key types after it, and the next words follow that.
+    /// With the app's mic (or an error showing), just finish.
+    private func dictationWillType() {
+        if isDictatingInKeyboard {
+            if !dictationTyped.isEmpty { dictatedAnything = true }
+            dictationTyped = ""
+            dictationModel.transcript = ""
+            inKeyboardDictation.commitAndContinue()
+        } else if dictationModel.isVisible {
+            finishDictation()
+        }
+    }
+
     private func hideDictationOverlay() {
         dictationModel.isVisible = false
         dictationOverlay?.view.isHidden = true
+        setKeysMadeRoomForStrip(false)
         dictationPollTimer?.invalidate()
         dictationPollTimer = nil
     }
@@ -548,10 +612,14 @@ class KeyboardViewController: UIInputViewController {
             self?.keyboardState.touchHandler?(touch, phase, sample)
         }
         view.addSubview(surface)
+        // Moves down with the keys while the dictation strip is up, so
+        // touch points still line up with the keys SwiftUI draws.
+        let surfaceTop = surface.topAnchor.constraint(equalTo: view.topAnchor)
+        touchSurfaceTopConstraint = surfaceTop
         NSLayoutConstraint.activate([
             surface.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             surface.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            surface.topAnchor.constraint(equalTo: view.topAnchor),
+            surfaceTop,
             surface.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
     }

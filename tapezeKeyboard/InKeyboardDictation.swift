@@ -107,19 +107,40 @@ final class InKeyboardDictation {
 
     func start() {
         guard !isActive else { return }
+        isActive = true
+        hasAudio = false
+        endReason = nil
+        guard startEngine() else {
+            isActive = false
+            onEnded?("speech: recognition isn't available for this language")
+            return
+        }
+        capture.start()
+    }
+
+    /// Keeps everything heard so far and starts a fresh phrase for what
+    /// comes next, with the mic left on. Used when you type mid-dictation:
+    /// the typed text sits after the earlier words, and new speech goes
+    /// after it instead of rewriting what came before.
+    func commitAndContinue() {
+        guard isActive, let old = engine else { return }
+        // Its later results are ignored: they no longer match `engine`.
+        old.finish()
+        if !startEngine() { end() }
+    }
+
+    /// Starts a recognizer for the next phrase. Audio keeps flowing to
+    /// whichever engine is current.
+    private func startEngine() -> Bool {
         let engine: SpeechEngine
         if #available(iOS 26.0, *), analyzerReady {
             engine = AnalyzerEngine()
         } else if let legacy = LegacyEngine() {
             engine = legacy
         } else {
-            onEnded?("speech: recognition isn't available for this language")
-            return
+            return false
         }
         self.engine = engine
-        isActive = true
-        hasAudio = false
-        endReason = nil
         transcript = ""
         engine.start(
             onText: { [weak self, weak engine] text in
@@ -138,7 +159,7 @@ final class InKeyboardDictation {
                 self.end()
             }
         )
-        capture.start()
+        return true
     }
 
     /// Stops listening and keeps what was heard.

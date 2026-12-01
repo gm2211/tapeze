@@ -24,6 +24,7 @@ targets:
       - path: tapezeKeyboard/KeyboardState.swift
       - path: tapezeKeyboard/GestureEngine.swift
       - path: tapezeKeyboard/DictationBridge.swift
+      - path: tapezeKeyboard/DictationText.swift
     resources:
       - path: tapeze/PrivacyInfo.xcprivacy
     settings:
