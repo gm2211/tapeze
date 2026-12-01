@@ -563,26 +563,70 @@ struct SplitSizing: Equatable {
     }
 }
 
-/// Where the split keyboard's second half sits on a wide screen, and how its
-/// touches map onto the primary half that owns the hit regions.
+/// How far each split half has been dragged in from its outer edge, in
+/// points. Set by holding the globe and dragging a half; saved per screen.
+struct SplitHalfOffsets: Equatable {
+    var left: CGFloat
+    var right: CGFloat
+
+    static let zero = SplitHalfOffsets(left: 0, right: 0)
+
+    /// Offsets that keep both halves on screen and apart: never past the
+    /// outer edge, and always leaving `minimumGap` between the halves.
+    /// When both ask for more room than there is, each gives up the same
+    /// share, so the one being dragged stops at the other.
+    func clamped(totalWidth: CGFloat, halfWidth: CGFloat, minimumGap: CGFloat) -> SplitHalfOffsets {
+        let room = max(totalWidth - halfWidth * 2 - minimumGap, 0)
+        var l = min(max(left, 0), room)
+        var r = min(max(right, 0), room)
+        let excess = l + r - room
+        if excess > 0 {
+            let total = l + r
+            l -= excess * l / total
+            r -= excess * r / total
+        }
+        return SplitHalfOffsets(left: l, right: r)
+    }
+}
+
+/// Where the split keyboard's two halves sit, and how touches on the mirror
+/// half map onto the primary half that owns the hit regions.
+///
+/// Each half keeps its backspace rail (and return corner) on its inner side,
+/// toward the middle, so the letter grid runs right to the outer edge: the
+/// thumbs rest on each half's middle column, not its outer one. Which half
+/// is the primary follows the rail: a rail-on-right half is the left half.
 struct SplitMirrorLayout: Equatable {
+    /// Left edge of the primary half's 3x3 grid.
+    let primaryGridX: CGFloat
     /// Left edge of the mirror's 3x3 grid.
     let gridX: CGFloat
     /// Left edge of the mirror's backspace rail.
     let railX: CGFloat
     let railWidth: CGFloat
     let spacing: CGFloat
-    /// The mirror keeps its rail on the outer edge, opposite the primary's.
+    /// The mirror's rail is on the side opposite the primary's.
     let railOnRight: Bool
     /// Shift from a mirror grid / space-bar point to the primary one.
     let gridOffset: CGFloat
     /// Shift from a mirror rail / return-corner point to the primary one.
     let railOffset: CGFloat
+    /// The mirror half's extent.
     let minX: CGFloat
     let maxX: CGFloat
     /// The clear space between the two halves, edge to edge.
     let gapMinX: CGFloat
     let gapMaxX: CGFloat
+    /// The offsets actually applied, after clamping.
+    let offsets: SplitHalfOffsets
+    /// One half's width: grid, gap, rail.
+    let halfWidth: CGFloat
+    let totalWidth: CGFloat
+
+    /// Left half's extent (grid + rail).
+    var leftHalf: ClosedRange<CGFloat> { offsets.left...(offsets.left + halfWidth) }
+    /// Right half's extent (rail + grid).
+    var rightHalf: ClosedRange<CGFloat> { gapMaxX...(gapMaxX + halfWidth) }
 
     /// Narrower than this, the gap between halves is left empty rather
     /// than squeezing the tool column into a sliver.
@@ -609,15 +653,18 @@ struct SplitMirrorLayout: Equatable {
     /// between them, in keys, so each half is still a full-size keyboard.
     static let minimumGapInKeys: CGFloat = 1.5
 
+    /// Dragged halves always keep at least this much space between them.
+    static let minimumDraggedGap: CGFloat = 12
+
     static func make(
         enabled: Bool,
         totalWidth: CGFloat,
         keyWidth: CGFloat,
         spacing: CGFloat,
-        primaryGridX: CGFloat,
         mainGridWidth: CGFloat,
         railWidth: CGFloat,
-        primaryRailOnRight: Bool
+        primaryRailOnRight: Bool,
+        offsets requested: SplitHalfOffsets = .zero
     ) -> SplitMirrorLayout? {
         let halfWidth = mainGridWidth + spacing + railWidth
         // `SplitSizing` decides whether to split; this only refuses overlap.
@@ -626,31 +673,67 @@ struct SplitMirrorLayout: Equatable {
               totalWidth >= halfWidth * 2 else {
             return nil
         }
+        let offsets = requested.clamped(
+            totalWidth: totalWidth,
+            halfWidth: halfWidth,
+            minimumGap: min(minimumDraggedGap, totalWidth - halfWidth * 2)
+        )
 
-        let primaryRailX = primaryRailOnRight
-            ? primaryGridX + mainGridWidth + spacing
-            : primaryGridX - spacing - railWidth
-        let mirrorRailOnRight = !primaryRailOnRight
-        let mirrorMinX = mirrorRailOnRight ? totalWidth - halfWidth : 0
-        let mirrorGridX = mirrorRailOnRight ? mirrorMinX : railWidth + spacing
-        let mirrorRailX = mirrorRailOnRight ? totalWidth - railWidth : 0
-        let primaryMinX = primaryRailOnRight ? primaryGridX : primaryRailX
-        let primaryMaxX = primaryRailOnRight ? primaryRailX + railWidth : primaryGridX + mainGridWidth
-        let mirrorMaxX = mirrorMinX + halfWidth
+        // Left half: grid, then its rail on the inner (right) side.
+        let leftMinX = offsets.left
+        let leftGridX = leftMinX
+        let leftRailX = leftMinX + mainGridWidth + spacing
+        // Right half: its rail on the inner (left) side, then the grid.
+        let rightMinX = totalWidth - halfWidth - offsets.right
+        let rightRailX = rightMinX
+        let rightGridX = rightMinX + railWidth + spacing
+
+        // The rail-on-right half is the left one.
+        let primaryIsLeft = primaryRailOnRight
+        let primaryGridX = primaryIsLeft ? leftGridX : rightGridX
+        let primaryRailX = primaryIsLeft ? leftRailX : rightRailX
+        let mirrorGridX = primaryIsLeft ? rightGridX : leftGridX
+        let mirrorRailX = primaryIsLeft ? rightRailX : leftRailX
+        let mirrorMinX = primaryIsLeft ? rightMinX : leftMinX
 
         return SplitMirrorLayout(
+            primaryGridX: primaryGridX,
             gridX: mirrorGridX,
             railX: mirrorRailX,
             railWidth: railWidth,
             spacing: spacing,
-            railOnRight: mirrorRailOnRight,
+            railOnRight: !primaryRailOnRight,
             gridOffset: primaryGridX - mirrorGridX,
             railOffset: primaryRailX - mirrorRailX,
             minX: mirrorMinX,
-            maxX: mirrorMaxX,
-            gapMinX: mirrorRailOnRight ? primaryMaxX : mirrorMaxX,
-            gapMaxX: mirrorRailOnRight ? mirrorMinX : primaryMinX
+            maxX: mirrorMinX + halfWidth,
+            gapMinX: leftMinX + halfWidth,
+            gapMaxX: rightMinX,
+            offsets: offsets,
+            halfWidth: halfWidth,
+            totalWidth: totalWidth
         )
+    }
+
+    /// The offsets after dragging one half `dx` points from where it was at
+    /// `start`. The other half stays where it is now; the dragged one stops
+    /// at the outer edge and short of the other half.
+    func dragging(left isLeft: Bool, from start: SplitHalfOffsets, by dx: CGFloat) -> SplitHalfOffsets {
+        let free = max(totalWidth - halfWidth * 2, 0)
+        let room = max(free - min(Self.minimumDraggedGap, free), 0)
+        if isLeft {
+            let left = min(max(start.left + dx, 0), max(room - offsets.right, 0))
+            return SplitHalfOffsets(left: left, right: offsets.right)
+        }
+        let right = min(max(start.right - dx, 0), max(room - offsets.left, 0))
+        return SplitHalfOffsets(left: offsets.left, right: right)
+    }
+
+    /// True on the left half, false on the right, nil between or beside them.
+    func isLeftHalf(atX x: CGFloat) -> Bool? {
+        if leftHalf.contains(x) { return true }
+        if rightHalf.contains(x) { return false }
+        return nil
     }
 
     /// The shift for a touch that lands at `x`, or 0 when it is not on the mirror.

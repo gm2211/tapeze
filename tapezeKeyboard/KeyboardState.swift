@@ -72,6 +72,9 @@ class KeyboardState: ObservableObject {
     static let splitChoicesDefaultsKey = "splitChoiceByScreen"
     /// Earlier on/off switch for the split; read once so "off" carries over.
     static let legacySplitOnWideScreensDefaultsKey = "splitOnWideScreens"
+    /// Where the split halves were dragged to, saved per ScreenConfiguration
+    /// as [left, right] inward offsets in points.
+    static let splitHalfOffsetsDefaultsKey = "splitHalfOffsetsByScreen"
     /// Written by the keyboard whenever it appears with Full Access. Without
     /// Full Access iOS hides the shared app group from the keyboard, so it
     /// cannot read the app's settings (color, edge softness, trail) and this
@@ -138,6 +141,40 @@ class KeyboardState: ObservableObject {
     @Published private(set) var splitChoices: [String: Bool] = [:]
     /// Set by the controller once it knows which screen it is on.
     @Published var screenConfiguration: ScreenConfiguration? = nil
+
+    /// Dragged split-half positions, keyed by ScreenConfiguration.
+    @Published private(set) var splitHalfOffsetsByScreen: [String: SplitHalfOffsets] = [:]
+    /// True while holding the globe has the split halves following the finger.
+    @Published var isRepositioningSplit = false
+
+    /// Where the split halves sit on the screen the keyboard is on right now.
+    var splitHalfOffsets: SplitHalfOffsets {
+        splitHalfOffsetsByScreen[screenConfiguration?.rawValue ?? ""] ?? .zero
+    }
+
+    /// Moves the halves on this screen. `persist` writes it to the shared
+    /// settings; a drag only does that when the finger lifts.
+    func setSplitHalfOffsets(_ offsets: SplitHalfOffsets, persist: Bool) {
+        let key = screenConfiguration?.rawValue ?? ""
+        if splitHalfOffsetsByScreen[key] != offsets {
+            splitHalfOffsetsByScreen[key] = offsets
+        }
+        guard persist, persistsSettings else { return }
+        Self.settingsDefaults.set(
+            splitHalfOffsetsByScreen.mapValues { [Double($0.left), Double($0.right)] },
+            forKey: Self.splitHalfOffsetsDefaultsKey
+        )
+    }
+
+    static func storedSplitHalfOffsets() -> [String: SplitHalfOffsets] {
+        guard let raw = settingsDefaults.dictionary(forKey: splitHalfOffsetsDefaultsKey) else { return [:] }
+        var result: [String: SplitHalfOffsets] = [:]
+        for (key, value) in raw {
+            guard let pair = value as? [Double], pair.count == 2 else { continue }
+            result[key] = SplitHalfOffsets(left: CGFloat(pair[0]), right: CGFloat(pair[1]))
+        }
+        return result
+    }
 
     /// The split mode for the screen the keyboard is on right now.
     var effectiveSplitMode: SplitKeyboardMode {
@@ -229,6 +266,7 @@ class KeyboardState: ObservableObject {
         splitMode = Self.storedSplitMode()
         if !isPreview {
             splitChoices = Self.storedSplitChoices()
+            splitHalfOffsetsByScreen = Self.storedSplitHalfOffsets()
         }
 
         if isPreview || Self.settingsDefaults.object(forKey: Self.showCenterLabelsDefaultsKey) == nil {

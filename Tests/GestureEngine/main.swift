@@ -146,15 +146,15 @@ print("split keyboard on wide screens")
 func sizing(_ mode: SplitKeyboardMode, width: CGFloat) -> SplitSizing {
     SplitSizing.resolve(mode: mode, totalWidth: width, fullKeyWidth: keyWidth, fullRailWidth: 78, spacing: 2)
 }
-func split(width: CGFloat, railOnRight: Bool = true, mode splitMode: SplitKeyboardMode = .wideScreens) -> SplitMirrorLayout? {
+func split(
+    width: CGFloat, railOnRight: Bool = true, mode splitMode: SplitKeyboardMode = .wideScreens,
+    offsets: SplitHalfOffsets = .zero
+) -> SplitMirrorLayout? {
     let size = sizing(splitMode, width: width)
-    let gridWidth = size.keyWidth * 3 + 4
-    let rail = size.railWidth
-    let gridX = railOnRight ? width - gridWidth - 2 - rail : rail + 2
     return SplitMirrorLayout.make(
         enabled: size.isSplit, totalWidth: width, keyWidth: size.keyWidth, spacing: 2,
-        primaryGridX: gridX, mainGridWidth: gridWidth, railWidth: rail,
-        primaryRailOnRight: railOnRight
+        mainGridWidth: size.keyWidth * 3 + 4, railWidth: size.railWidth,
+        primaryRailOnRight: railOnRight, offsets: offsets
     )
 }
 func mode(_ layout: SplitMirrorLayout?) -> String { layout == nil ? "single" : "split" }
@@ -169,16 +169,20 @@ let squeezed = sizing(.always, width: 393)
 expect("Always narrows keys to fit two halves", "\(squeezed.keyWidth),\(squeezed.railWidth)", "46.125,46.125")
 expect("Always keeps full keys where they fit", "\(sizing(.always, width: 1000).keyWidth)", "78.0")
 if let mirror = split(width: 393, mode: .always) {
-    // Halves are 4 x 46.125 + 6 = 190.5pt; the primary grid starts at 393 - 190.5.
+    // Halves are 4 x 46.125 + 6 = 190.5pt. Left (primary): grid from 0.
+    // Right (mirror): rail 202.5...248.625, grid from 250.625.
     expect("squeezed halves leave a 12pt middle gap", "\(393 - 2 * (mirror.maxX - mirror.minX))", "12.0")
-    expect("squeezed mirror grid touch maps onto the primary grid", "\(60 + mirror.offset(forX: 60))", "\(60 + 393 - 190.5 - 48.125)")
+    expect("squeezed primary grid starts at the left edge", "\(mirror.primaryGridX)", "0.0")
+    expect("squeezed mirror grid touch maps onto the primary grid", "\(300 + mirror.offset(forX: 300))", "\(300 - 250.625)")
 }
 if let mirror = split(width: 1000) {
-    // Primary: grid 682...920, rail 922...1000. Mirror: rail 0...78, grid 80...318.
-    expect("mirror rail sits on the outer left edge", "\(mirror.railX),\(mirror.gridX)", "0.0,80.0")
-    expect("mirror grid touch maps onto the primary grid", "\(120 + mirror.offset(forX: 120))", "722.0")
-    expect("mirror rail touch maps onto the primary rail", "\(10 + mirror.offset(forX: 10))", "932.0")
-    expect("primary touches are not shifted", "\(mirror.offset(forX: 700))", "0.0")
+    // Rails on the inner side, grids out to the edges.
+    // Primary (left): grid 0...238, rail 240...318. Mirror (right): rail 682...760, grid 762...1000.
+    expect("primary grid runs to the left edge", "\(mirror.primaryGridX)", "0.0")
+    expect("mirror rail sits on the inner side, grid at the right edge", "\(mirror.railX),\(mirror.gridX),\(mirror.railOnRight)", "682.0,762.0,false")
+    expect("mirror grid touch maps onto the primary grid", "\(800 + mirror.offset(forX: 800))", "38.0")
+    expect("mirror rail touch maps onto the primary rail", "\(700 + mirror.offset(forX: 700))", "258.0")
+    expect("primary touches are not shifted", "\(mirror.offset(forX: 100))", "0.0")
     expect("the gap between halves is not shifted", "\(mirror.offset(forX: 450))", "0.0")
     // Halves end at 318 and start at 682; the column keeps a 2pt gap each side.
     expect("gap runs between the halves", "\(mirror.gapMinX),\(mirror.gapMaxX)", "318.0,682.0")
@@ -190,12 +194,40 @@ if let mirror = split(width: 393, mode: .always) {
     expect("a 12pt squeezed gap gets no tool column", "\(mirror.toolColumn(height: 294, mode: .widen) == nil)", "true")
 }
 if let mirror = split(width: 1000, railOnRight: false) {
-    // Primary: rail 0...78, grid 80...318. Mirror: grid 682...920, rail 922...1000.
-    expect("rail-left primary puts the mirror rail on the right edge", "\(mirror.railX),\(mirror.railOnRight)", "922.0,true")
-    expect("its grid touch maps onto the primary grid", "\(700 + mirror.offset(forX: 700))", "98.0")
-    expect("its rail touch maps onto the primary rail", "\(990 + mirror.offset(forX: 990))", "68.0")
+    // Primary (right): rail 682...760, grid 762...1000. Mirror (left): grid 0...238, rail 240...318.
+    expect("rail-left primary is the right half", "\(mirror.primaryGridX)", "762.0")
+    expect("rail-left primary puts the mirror rail on its inner right", "\(mirror.railX),\(mirror.railOnRight)", "240.0,true")
+    expect("its grid touch maps onto the primary grid", "\(100 + mirror.offset(forX: 100))", "862.0")
+    expect("its rail touch maps onto the primary rail", "\(250 + mirror.offset(forX: 250))", "692.0")
     expect("rail-left primary: gap still runs between the halves", "\(mirror.gapMinX),\(mirror.gapMaxX)", "318.0,682.0")
 }
+
+print("dragging the split halves")
+if let moved = split(width: 1000, offsets: SplitHalfOffsets(left: 100, right: 50)) {
+    expect("moved halves sit in from the edges", "\(moved.leftHalf),\(moved.rightHalf)", "100.0...418.0,632.0...950.0")
+    expect("the primary grid moves with its half", "\(moved.primaryGridX)", "100.0")
+    expect("the mirror still maps onto the primary", "\(800 + moved.offset(forX: 800))", "188.0")
+    expect("the gap narrows", "\(moved.gapMinX),\(moved.gapMaxX)", "418.0,632.0")
+    expect("a finger on the left half", "\(moved.isLeftHalf(atX: 200).map { "\($0)" } ?? "nil")", "true")
+    expect("a finger on the right half", "\(moved.isLeftHalf(atX: 700).map { "\($0)" } ?? "nil")", "false")
+    expect("a finger between the halves", "\(moved.isLeftHalf(atX: 500).map { "\($0)" } ?? "nil")", "nil")
+    expect("a finger outside the halves", "\(moved.isLeftHalf(atX: 980).map { "\($0)" } ?? "nil")", "nil")
+}
+if let home = split(width: 1000) {
+    let start = home.offsets
+    // 364pt free, 12pt kept between: 352pt of travel in all.
+    expect("drag the left half in 100pt", "\(home.dragging(left: true, from: start, by: 100))", "\(SplitHalfOffsets(left: 100, right: 0))")
+    expect("drag the right half in 80pt", "\(home.dragging(left: false, from: start, by: -80))", "\(SplitHalfOffsets(left: 0, right: 80))")
+    expect("a half stops short of the other", "\(home.dragging(left: true, from: start, by: 1000))", "\(SplitHalfOffsets(left: 352, right: 0))")
+    expect("a half stops at the outer edge", "\(home.dragging(left: true, from: start, by: -50))", "\(SplitHalfOffsets(left: 0, right: 0))")
+}
+if let nearly = split(width: 1000, offsets: SplitHalfOffsets(left: 300, right: 0)) {
+    expect("the other half stops at the moved one", "\(nearly.dragging(left: false, from: nearly.offsets, by: -200))", "\(SplitHalfOffsets(left: 300, right: 52))")
+}
+expect("saved offsets wider than this screen are pulled back in",
+       "\(split(width: 1000, offsets: SplitHalfOffsets(left: 400, right: 400))!.offsets)",
+       "\(SplitHalfOffsets(left: 176, right: 176))")
+expect("squeezed halves can't move", "\(split(width: 393, mode: .always, offsets: SplitHalfOffsets(left: 40, right: 0))!.offsets)", "\(SplitHalfOffsets(left: 0, right: 0))")
 
 print("globe out-and-back toggles the split")
 func globeStroke(_ path: [CGPoint]) -> String {
@@ -524,13 +556,15 @@ final class SplitSim {
         rail = size.railWidth
         gridWidth = size.keyWidth * 3 + 4
         gridHeight = keyHeight * 3 + 4
-        primaryGridX = railOnRight ? width - gridWidth - 2 - rail : rail + 2
-        primaryRailX = railOnRight ? primaryGridX + gridWidth + 2 : 0
-        mirror = SplitMirrorLayout.make(
+        let mirror = SplitMirrorLayout.make(
             enabled: size.isSplit, totalWidth: width, keyWidth: size.keyWidth, spacing: 2,
-            primaryGridX: primaryGridX, mainGridWidth: gridWidth, railWidth: rail,
+            mainGridWidth: size.keyWidth * 3 + 4, railWidth: size.railWidth,
             primaryRailOnRight: railOnRight
         )
+        self.mirror = mirror
+        let gridX = mirror?.primaryGridX ?? (railOnRight ? width - gridWidth - 2 - rail : rail + 2)
+        primaryGridX = gridX
+        primaryRailX = railOnRight ? gridX + gridWidth + 2 : gridX - 2 - rail
         var regions: [GridPosition: CGRect] = [:]
         for row in 0..<3 {
             for col in 0..<3 {
@@ -697,8 +731,8 @@ let splitConfigs: [(name: String, width: CGFloat, mode: SplitKeyboardMode)] = [
 for config in splitConfigs {
     for railOnRight in [true, false] {
         for onMirror in [false, true] {
-            // The primary half is on the right when its rail is.
-            let side = (railOnRight != onMirror) ? "right" : "left"
+            // Rails are on the inner side: a rail-on-right primary is the left half.
+            let side = (railOnRight == onMirror) ? "right" : "left"
             let name = "\(config.name), \(side) half (\(onMirror ? "mirror" : "primary"))"
             func sim() -> SplitSim { SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode) }
 
