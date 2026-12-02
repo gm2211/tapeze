@@ -131,3 +131,69 @@ struct TranscriptAccumulator {
             .filter { !$0.isEmpty }
     }
 }
+
+/// The dictated phrase while it's being edited in the dictation bar: its
+/// text and a cursor, changed by the keyboard's keys instead of the app's
+/// field. Positions count `Character`s.
+struct DictationEditBuffer: Equatable {
+    private(set) var text: String
+    private(set) var cursor: Int
+
+    init(text: String, cursor: Int? = nil) {
+        self.text = text
+        self.cursor = min(max(cursor ?? text.count, 0), text.count)
+    }
+
+    var beforeCursor: String { String(text.prefix(cursor)) }
+    var afterCursor: String { String(text.dropFirst(cursor)) }
+
+    mutating func insert(_ string: String) {
+        let index = text.index(text.startIndex, offsetBy: cursor)
+        text.insert(contentsOf: string, at: index)
+        cursor += string.count
+    }
+
+    mutating func deleteBackward(_ count: Int = 1) {
+        let count = min(count, cursor)
+        guard count > 0 else { return }
+        let end = text.index(text.startIndex, offsetBy: cursor)
+        let start = text.index(end, offsetBy: -count)
+        text.removeSubrange(start..<end)
+        cursor -= count
+    }
+
+    /// Deletes everything before the cursor.
+    mutating func deleteToStart() {
+        deleteBackward(cursor)
+    }
+
+    /// Deletes back to the start of the word before the cursor, and the
+    /// spaces after it.
+    mutating func deleteWordBackward() {
+        deleteBackward(Self.wordSpan(Array(beforeCursor.reversed())))
+    }
+
+    mutating func moveCursor(by offset: Int) {
+        cursor = min(max(cursor + offset, 0), text.count)
+    }
+
+    /// Moves to the start of the previous word (negative) or the end of the
+    /// next one (positive), skipping the spaces in between.
+    mutating func moveCursor(byWords words: Int) {
+        guard words != 0 else { return }
+        for _ in 0..<abs(words) {
+            let span = words < 0
+                ? -Self.wordSpan(Array(beforeCursor.reversed()))
+                : Self.wordSpan(Array(afterCursor))
+            moveCursor(by: span)
+        }
+    }
+
+    /// Characters in the whitespace, then the word, at the front.
+    private static func wordSpan(_ characters: [Character]) -> Int {
+        var index = 0
+        while index < characters.count, characters[index].isWhitespace { index += 1 }
+        while index < characters.count, !characters[index].isWhitespace { index += 1 }
+        return index
+    }
+}

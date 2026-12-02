@@ -53,6 +53,7 @@ class KeyboardViewController: UIInputViewController {
             state: keyboardState,
             onCharacter: { [weak self] char in
                 self?.noteKeystroke()
+                if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
                 self?.recordTypedForDebug(char)
                 self?.textDocumentProxy.insertText(char)
@@ -61,6 +62,7 @@ class KeyboardViewController: UIInputViewController {
             },
             onBackspace: { [weak self] in
                 self?.noteKeystroke()
+                if self?.editDictation({ $0.deleteBackward() }) == true { return }
                 self?.dictationWillType()
                 self?.recordTypedForDebug("⌫")
                 self?.recordBackspace()
@@ -69,18 +71,25 @@ class KeyboardViewController: UIInputViewController {
             },
             onDeleteWord: { [weak self] in
                 self?.noteKeystroke()
+                if self?.editDictation({ $0.deleteWordBackward() }) == true { return }
                 self?.dictationWillType()
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
             },
             onDeleteLine: { [weak self] in
                 self?.noteKeystroke()
+                if self?.editDictation({ $0.deleteToStart() }) == true { return }
                 self?.dictationWillType()
                 self?.deleteCurrentLineBeforeCursor()
                 self?.scheduleInputContextUpdate()
             },
             onEnter: { [weak self] in
                 self?.noteKeystroke()
+                // Return in the bar's editor means "done fixing": listen again.
+                if self?.dictationModel.edit != nil {
+                    self?.resumeDictation()
+                    return
+                }
                 self?.dictationWillType()
                 self?.textDocumentProxy.insertText("\n")
                 self?.editHistory.recordInsert("\n")
@@ -88,6 +97,7 @@ class KeyboardViewController: UIInputViewController {
             },
             onMoveCursor: { [weak self] offset in
                 self?.noteKeystroke()
+                if self?.editDictation({ $0.moveCursor(by: offset) }) == true { return }
                 self?.dictationWillType()
                 self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
                 // Steps are replayed at the cursor, so they no longer line up.
@@ -96,6 +106,7 @@ class KeyboardViewController: UIInputViewController {
             },
             onMoveCursorByWord: { [weak self] words in
                 self?.noteKeystroke()
+                if self?.editDictation({ $0.moveCursor(byWords: words) }) == true { return }
                 self?.dictationWillType()
                 self?.moveCursor(byWords: words)
                 self?.scheduleInputContextUpdate()
@@ -211,7 +222,13 @@ class KeyboardViewController: UIInputViewController {
             state: keyboardState,
             onDone: { [weak self] in self?.finishDictation() },
             onCancel: { [weak self] in self?.cancelDictation() },
-            onOpenApp: { [weak self] in self?.dictateInApp() }
+            onOpenApp: { [weak self] in self?.dictateInApp() },
+            onBeginEdit: { [weak self] in self?.beginEditingDictation() },
+            onResume: { [weak self] in self?.resumeDictation() },
+            onMoveEditCursor: { [weak self] offset in
+                _ = self?.editDictation { $0.moveCursor(by: offset) }
+            },
+            onSend: { [weak self] in self?.sendDictation() }
         ))
         overlay.view.translatesAutoresizingMaskIntoConstraints = false
         overlay.view.backgroundColor = .clear
@@ -240,7 +257,8 @@ class KeyboardViewController: UIInputViewController {
             self.dictationModel.push(level: level)
         }
         inKeyboardDictation.onTranscript = { [weak self] text in
-            guard let self, self.isDictatingInKeyboard else { return }
+            // While the phrase is being edited in the bar, speech waits.
+            guard let self, self.isDictatingInKeyboard, self.dictationModel.edit == nil else { return }
             self.dictationModel.transcript = DictationText.normalized(text)
             self.replaceDictatedText(with: text)
         }
@@ -300,6 +318,71 @@ class KeyboardViewController: UIInputViewController {
             return
         }
         hideDictationOverlay()
+    }
+
+    // MARK: Editing in the dictation bar
+
+    /// Tapping the words: hold the current phrase in the bar's editor. The
+    /// mic stays on so resuming is instant, but its words are set aside.
+    private func beginEditingDictation() {
+        guard isDictatingInKeyboard, dictationModel.edit == nil,
+              !dictationTyped.isEmpty, dictationTyped.hasPrefix(dictationLeadingSpace) else { return }
+        inKeyboardDictation.commitAndContinue()
+        dictationModel.edit = DictationEditBuffer(text: String(dictationTyped.dropFirst(dictationLeadingSpace.count)))
+    }
+
+    /// Applies a key to the bar's editor and mirrors the result into the
+    /// field. Returns false when not editing, so the key acts as usual.
+    private func editDictation(_ change: (inout DictationEditBuffer) -> Void) -> Bool {
+        guard var buffer = dictationModel.edit else { return false }
+        change(&buffer)
+        guard buffer != dictationModel.edit else { return true }
+        dictationModel.edit = buffer
+        let target = buffer.text.isEmpty ? "" : dictationLeadingSpace + buffer.text
+        guard let edit = DictationText.safeEdit(
+            typed: dictationTyped,
+            target: target,
+            contextBefore: textDocumentProxy.documentContextBeforeInput
+        ) else {
+            // The field changed under us; never backspace blind.
+            resumeDictation()
+            return true
+        }
+        for _ in 0..<edit.delete { textDocumentProxy.deleteBackward() }
+        if !edit.insert.isEmpty { textDocumentProxy.insertText(edit.insert) }
+        dictationTyped = target
+        editHistory.reset()
+        scheduleInputContextUpdate()
+        return true
+    }
+
+    /// Leave the editor: the edited phrase stays, and new speech follows it.
+    private func resumeDictation() {
+        guard dictationModel.edit != nil else { return }
+        dictationModel.edit = nil
+        if !dictationTyped.isEmpty { dictatedAnything = true }
+        dictationTyped = ""
+        dictationModel.transcript = ""
+        inKeyboardDictation.commitAndContinue()
+    }
+
+    /// Keep the text and press return, for fields where return sends.
+    private func sendDictation() {
+        finishDictation()
+        textDocumentProxy.insertText("\n")
+        editHistory.reset()
+        scheduleInputContextUpdate()
+    }
+
+    /// A send button only where the field's return key sends something, so
+    /// it never just adds a line break (Messages, notes).
+    private static func sendSymbol(for returnKey: UIReturnKeyType?) -> String? {
+        switch returnKey {
+        case .send?: return "arrow.up"
+        case .go?, .join?, .route?: return "arrow.right"
+        case .search?, .google?, .yahoo?: return "magnifyingglass"
+        default: return nil
+        }
     }
 
     private func dictateInApp() {
@@ -433,6 +516,7 @@ class KeyboardViewController: UIInputViewController {
 
     private func showDictationOverlay(waitingForMic: Bool, pollsApp: Bool = true) {
         dictationModel.reset()
+        dictationModel.sendSymbol = Self.sendSymbol(for: textDocumentProxy.returnKeyType)
         dictationModel.isWaitingForMic = waitingForMic
         dictationModel.isVisible = true
         dictationOverlay?.view.isHidden = false
@@ -479,6 +563,7 @@ class KeyboardViewController: UIInputViewController {
 
     private func hideDictationOverlay() {
         dictationModel.isVisible = false
+        dictationModel.edit = nil
         dictationOverlay?.view.isHidden = true
         setKeysMadeRoomForStrip(false)
         dictationPollTimer?.invalidate()

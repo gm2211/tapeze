@@ -9,6 +9,11 @@ final class DictationOverlayModel: ObservableObject {
     @Published var isWaitingForMic = false
     /// Set when in-keyboard dictation couldn't start; says why.
     @Published var errorMessage: String?
+    /// The phrase being edited in the bar, with the mic's words on hold.
+    @Published var edit: DictationEditBuffer?
+    /// SF Symbol for a send button, shown only when the field's own return
+    /// key sends (Send, Go, Search); nil where return just adds a line.
+    @Published var sendSymbol: String?
 
     static let barCount = 36
 
@@ -22,12 +27,15 @@ final class DictationOverlayModel: ObservableObject {
         levels = Array(repeating: 0, count: Self.barCount)
         isWaitingForMic = false
         errorMessage = nil
+        edit = nil
+        sendSymbol = nil
     }
 }
 
 /// A slim strip across the top of the keyboard while dictating: discard on
 /// the left, then one centred line with the newest words and a small live
-/// waveform and dot, done on the right.
+/// waveform and dot, done (and send, where return sends) on the right.
+/// Tapping the words pauses them in a small text box the keys edit.
 /// The keys stay usable underneath; typing one keeps the mic on and the
 /// next words follow what you typed.
 struct DictationOverlayView: View {
@@ -39,8 +47,22 @@ struct DictationOverlayView: View {
     let onCancel: () -> Void
     /// Dictate through the Tapeze app instead.
     let onOpenApp: () -> Void
+    /// Pause the words and edit them in the bar.
+    let onBeginEdit: () -> Void
+    /// Leave the bar's editor and listen again.
+    let onResume: () -> Void
+    /// Move the bar editor's cursor by this many characters.
+    let onMoveEditCursor: (Int) -> Void
+    /// Keep the text and press return, which sends in this field.
+    let onSend: () -> Void
 
     static let accent = Color(red: 0.76, green: 0.40, blue: 0.29)
+    /// Accent text on an accent-tinted fill, readable in light and dark.
+    static let resumeTint = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.88, green: 0.54, blue: 0.43, alpha: 1)
+            : UIColor(red: 0.64, green: 0.31, blue: 0.21, alpha: 1)
+    })
     /// How many of the newest levels the mini waveform shows.
     static let waveformBars = 10
 
@@ -60,36 +82,74 @@ struct DictationOverlayView: View {
                              fill: Self.accent, foreground: .white,
                              diameter: 40, action: onOpenApp)
             } else {
-                HStack(spacing: 10) {
-                    Text(captionText)
-                        .font(.system(size: 15))
-                        .foregroundColor(model.transcript.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    // Fade the left edge only once long words get cut there.
-                                    .init(color: .black.opacity(model.transcript.count > 40 ? 0.2 : 1), location: 0),
-                                    .init(color: .black, location: 0.2),
-                                    .init(color: .black, location: 1),
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                    HStack(spacing: 8) {
-                        DotWaveform(levels: Array(model.levels.suffix(Self.waveformBars)))
-                            .frame(width: CGFloat(Self.waveformBars) * 6, height: 18)
-                        LiveDot(active: !model.isWaitingForMic)
+                Group {
+                    if let edit = model.edit {
+                        HStack(spacing: 8) {
+                            EditBox(edit: edit, onMoveCursor: onMoveEditCursor)
+                            Button(action: onResume) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "mic.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text("Resume")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                }
+                                .foregroundColor(Self.resumeTint)
+                                .padding(.leading, 8)
+                                .padding(.trailing, 10)
+                                .frame(height: 30)
+                                .background(Capsule(style: .continuous).fill(Self.accent.opacity(0.18)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("keep listening")
+                        }
+                    } else {
+                        HStack(spacing: 10) {
+                            Text(captionText)
+                                .font(.system(size: 15))
+                                .foregroundColor(model.transcript.isEmpty ? .secondary : .primary)
+                                .lineLimit(1)
+                                .truncationMode(.head)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .mask(
+                                    LinearGradient(
+                                        stops: [
+                                            // Fade the left edge only once long words get cut there.
+                                            .init(color: .black.opacity(model.transcript.count > 40 ? 0.2 : 1), location: 0),
+                                            .init(color: .black, location: 0.2),
+                                            .init(color: .black, location: 1),
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .contentShape(Rectangle())
+                                .onTapGesture { if !model.transcript.isEmpty { onBeginEdit() } }
+                                .accessibilityAddTraits(model.transcript.isEmpty ? [] : .isButton)
+                                .accessibilityHint(model.transcript.isEmpty ? "" : "Pauses and lets you edit the words")
+                            HStack(spacing: 8) {
+                                DotWaveform(levels: Array(model.levels.suffix(Self.waveformBars)))
+                                    .frame(width: CGFloat(Self.waveformBars) * 6, height: 18)
+                                LiveDot(active: !model.isWaitingForMic)
+                            }
+                            .allowsHitTesting(false)
+                        }
                     }
                 }
                 .padding(.horizontal, 8)
-                .allowsHitTesting(false)
-                CircleButton(systemName: "checkmark", label: "done",
-                             fill: Self.accent, foreground: .white,
-                             diameter: 40, action: onDone)
+                if let sendSymbol = model.sendSymbol {
+                    CircleButton(systemName: "checkmark", label: "done",
+                                 fill: Color.primary.opacity(0.10), foreground: .primary,
+                                 diameter: 40, action: onDone)
+                    CircleButton(systemName: sendSymbol, label: "send",
+                                 fill: Self.accent, foreground: .white,
+                                 diameter: 40, action: onSend)
+                } else {
+                    CircleButton(systemName: "checkmark", label: "done",
+                                 fill: Self.accent, foreground: .white,
+                                 diameter: 40, action: onDone)
+                }
             }
         }
         .padding(.horizontal, 6)
@@ -107,6 +167,61 @@ struct DictationOverlayView: View {
     private var captionText: String {
         if model.isWaitingForMic { return "Starting the mic…" }
         return model.transcript.isEmpty ? "Listening…" : model.transcript
+    }
+}
+
+/// The paused phrase as a one-line text box with a cursor. The keyboard's
+/// keys edit it; dragging along it moves the cursor.
+private struct EditBox: View {
+    let edit: DictationEditBuffer
+    let onMoveCursor: (Int) -> Void
+    @State private var dragSteps = 0
+
+    /// Points of horizontal drag per character the cursor moves.
+    private static let pointsPerCharacter: CGFloat = 9
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(edit.beforeCursor)
+                .lineLimit(1)
+                .truncationMode(.head)
+                .layoutPriority(1)
+            Rectangle()
+                .fill(DictationOverlayView.accent)
+                .frame(width: 2, height: 18)
+                .padding(.horizontal, 1)
+            Text(edit.afterCursor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 15))
+        .foregroundColor(.primary)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(DictationOverlayView.accent.opacity(0.8), lineWidth: 1)
+                )
+        )
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in
+                    let steps = Int(value.translation.width / Self.pointsPerCharacter)
+                    if steps != dragSteps {
+                        onMoveCursor(steps - dragSteps)
+                        dragSteps = steps
+                    }
+                }
+                .onEnded { _ in dragSteps = 0 }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("editing dictated text")
+        .accessibilityValue(edit.text)
     }
 }
 

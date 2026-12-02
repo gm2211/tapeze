@@ -145,5 +145,35 @@ do {
     equal(accumulator.text, "First part. Second", "an ended utterance is kept")
 }
 
+
+do {
+    var buffer = DictationEditBuffer(text: "around six, can")
+    equal(buffer.cursor, 15, "edit buffer starts at the end")
+    buffer.moveCursor(byWords: -2)
+    equal(buffer.beforeCursor, "around ", "moving back two words lands before six")
+    buffer.moveCursor(byWords: 1)
+    equal(buffer.beforeCursor, "around six,", "moving forward a word lands after six,")
+    buffer.deleteBackward(4)
+    buffer.insert("seven,")
+    equal(buffer.text, "around seven, can", "editing mid-phrase keeps the rest")
+    buffer.moveCursor(by: 100)
+    buffer.deleteWordBackward()
+    equal(buffer.text, "around seven, ", "delete word takes the last word only")
+    buffer.moveCursor(by: -100)
+    buffer.deleteBackward()
+    equal(buffer.text, "around seven, ", "backspace at the start does nothing")
+}
+
+do {
+    // The bar's edits reach the field through the same safe edit as speech.
+    var field = Field(before: "Hi I'll be there around six")
+    var typed = " I'll be there around six"
+    var buffer = DictationEditBuffer(text: "I'll be there around six")
+    buffer.deleteBackward(3)
+    buffer.insert("seven")
+    check(apply(&field, typed: &typed, target: " " + buffer.text), "edit applies to the field")
+    equal(field.text, "Hi I'll be there around seven", "field matches the edited phrase")
+}
+
 print("\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)
