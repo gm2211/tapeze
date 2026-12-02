@@ -1,9 +1,6 @@
 import UIKit
 import SwiftUI
 import Combine
-import ImageIO
-import UniformTypeIdentifiers
-import Vision
 
 class KeyboardViewController: UIInputViewController {
 
@@ -124,9 +121,6 @@ class KeyboardViewController: UIInputViewController {
             },
             onToolAction: { [weak self] action in
                 self?.performToolAction(action)
-            },
-            onClipboardImageAction: { [weak self] part in
-                self?.performClipboardImageAction(part)
             },
             onDictation: { [weak self] in
                 self?.startDictation()
@@ -592,7 +586,6 @@ class KeyboardViewController: UIInputViewController {
     /// Back from the app after the hop: pick up the session it started.
     @objc private func hostDidBecomeActive() {
         syncDictation()
-        refreshClipboardImageChip()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -615,7 +608,6 @@ class KeyboardViewController: UIInputViewController {
         applyKeyboardHeight(keyboardState.effectiveKeyboardHeight, animated: false, force: true)
         updateInputContext()
         syncDictation()
-        refreshClipboardImageChip()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -674,120 +666,6 @@ class KeyboardViewController: UIInputViewController {
             self.isOnScreen = true
             self.scheduleHeightCorrectionIfNeeded()
         }
-    }
-
-    // MARK: - Clipboard image chip
-
-    private var lastClipboardChangeChecked: Int?
-    private let thumbnailQueue = DispatchQueue(label: "tapeze.clipboard-thumbnail", qos: .userInitiated)
-
-    /// Shows the "Photo" chip while the clipboard holds an image. `hasImages`
-    /// and `changeCount` only describe the clipboard, so checking them reads
-    /// nothing; the image itself is read once per copy, for the thumbnail.
-    private func refreshClipboardImageChip() {
-        let board = UIPasteboard.general
-        let change = board.changeCount
-        lastClipboardChangeChecked = change
-        guard ClipboardImageChip.shouldOffer(
-            hasFullAccess: hasFullAccess,
-            hasImages: board.hasImages,
-            changeCount: change,
-            dismissedChange: keyboardState.dismissedClipboardChange
-        ) else {
-            keyboardState.withdrawClipboardImage()
-            return
-        }
-        if keyboardState.clipboardImageOffer?.changeCount == change { return }
-        keyboardState.offerClipboardImage(changeCount: change, thumbnail: nil)
-        thumbnailQueue.async { [weak self] in
-            let image = Self.clipboardThumbnail(maxPixels: ClipboardImageChip.thumbnailPixels)
-            DispatchQueue.main.async {
-                guard let self, let image,
-                      self.keyboardState.clipboardImageOffer?.changeCount == change else { return }
-                self.keyboardState.offerClipboardImage(
-                    changeCount: change,
-                    thumbnail: Image(uiImage: image)
-                )
-            }
-        }
-    }
-
-    /// The strip's two buttons. Neither inserts the image, which a keyboard
-    /// can't do: one hands over to the next keyboard, whose own paste
-    /// suggestion can; the other types the text found in the image.
-    private func performClipboardImageAction(_ part: ClipboardImageChip.Part) {
-        switch part {
-        case .otherKeyboard:
-            leaveForNextKeyboard()
-        case .insertText:
-            insertClipboardImageText()
-        case .thumbnail, .close:
-            break
-        }
-    }
-
-    /// Reads the text in the clipboard's image off the main thread and types
-    /// it where the cursor is.
-    private func insertClipboardImageText() {
-        let change = UIPasteboard.general.changeCount
-        keyboardState.showNotice(ClipboardImageChip.readingNotice, for: 20)
-        thumbnailQueue.async { [weak self] in
-            let outcome: String
-            var text: String?
-            if let image = Self.clipboardThumbnail(maxPixels: ClipboardImageChip.textRecognitionPixels)?.cgImage {
-                text = ClipboardImageChip.typedText(fromLines: Self.recognizedLines(in: image))
-                outcome = ClipboardImageChip.noTextNotice
-            } else {
-                outcome = ClipboardImageChip.unreadableNotice
-            }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                // Something else was copied meanwhile: this text is stale.
-                guard UIPasteboard.general.changeCount == change, let text else {
-                    self.keyboardState.showNotice(outcome)
-                    return
-                }
-                self.keyboardState.clearNotice()
-                self.dictationWillType()
-                self.textDocumentProxy.insertText(text)
-                self.editHistory.recordInsert(text)
-                self.scheduleInputContextUpdate()
-            }
-        }
-    }
-
-    /// The lines of text Vision finds in an image, top to bottom.
-    private static func recognizedLines(in image: CGImage) -> [String] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        do {
-            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        } catch {
-            return []
-        }
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-    }
-
-    /// The clipboard's first image, decoded small. Reads the encoded bytes
-    /// and lets ImageIO downsample them, so a full-size screenshot is never
-    /// decoded inside the keyboard's tight memory limit.
-    private static func clipboardThumbnail(maxPixels: CGFloat) -> UIImage? {
-        let board = UIPasteboard.general
-        let imageTypes = board.types.filter { UTType($0)?.conforms(to: .image) == true }
-        for type in imageTypes {
-            guard let data = board.data(forPasteboardType: type),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-            ]
-            if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                return UIImage(cgImage: cg)
-            }
-        }
-        return nil
     }
 
     // MARK: - Size readout
@@ -1327,10 +1205,6 @@ class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         updateInputContext()
-        // Something may have been copied while the keyboard stayed up.
-        if UIPasteboard.general.changeCount != lastClipboardChangeChecked {
-            refreshClipboardImageChip()
-        }
     }
 
     private func updateInputContext() {
