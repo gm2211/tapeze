@@ -57,6 +57,12 @@ struct DictationOverlayView: View {
     let onSend: () -> Void
 
     static let accent = Color(red: 0.76, green: 0.40, blue: 0.29)
+    /// Accent text on an accent-tinted fill, readable in light and dark.
+    static let resumeTint = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.88, green: 0.54, blue: 0.43, alpha: 1)
+            : UIColor(red: 0.64, green: 0.31, blue: 0.21, alpha: 1)
+    })
     /// How many of the newest levels the mini waveform shows.
     static let waveformBars = 10
 
@@ -81,11 +87,19 @@ struct DictationOverlayView: View {
                         HStack(spacing: 8) {
                             EditBox(edit: edit, onMoveCursor: onMoveEditCursor)
                             Button(action: onResume) {
-                                Image(systemName: "mic.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(Self.accent)
-                                    .frame(width: 30, height: 30)
-                                    .background(Circle().fill(Color.primary.opacity(0.10)))
+                                HStack(spacing: 4) {
+                                    Image(systemName: "mic.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text("Resume")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                }
+                                .foregroundColor(Self.resumeTint)
+                                .padding(.leading, 8)
+                                .padding(.trailing, 10)
+                                .frame(height: 30)
+                                .background(Capsule(style: .continuous).fill(Self.accent.opacity(0.18)))
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("keep listening")
