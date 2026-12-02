@@ -89,7 +89,33 @@ class KeyboardState: ObservableObject {
     static let defaultKeyboardHeight: CGFloat = 294
     private let persistsSettings: Bool
 
-    @Published var currentLayer: KeyboardLayer = .letters
+    /// The layer of the single keyboard, or of the split keyboard's left
+    /// (primary) half.
+    @Published var primaryLayer: KeyboardLayer = .letters
+    /// The layer of the split keyboard's right (mirror) half. Each half has
+    /// its own 123 key, so one side can show numbers while the other keeps
+    /// letters.
+    @Published var mirrorLayer: KeyboardLayer = .letters
+    /// Which half the gesture being handled was typed on. Set by the view as
+    /// each gesture starts, so actions and lookups read that half's layer.
+    /// Not published: drawing names each half's layer explicitly.
+    var activeHalfIsMirror = false
+
+    /// The layer of the half being typed on.
+    var currentLayer: KeyboardLayer {
+        get { activeHalfIsMirror ? mirrorLayer : primaryLayer }
+        set {
+            if activeHalfIsMirror {
+                mirrorLayer = newValue
+            } else {
+                primaryLayer = newValue
+            }
+        }
+    }
+
+    func layer(onMirror: Bool) -> KeyboardLayer {
+        onMirror ? mirrorLayer : primaryLayer
+    }
     @Published var isShifted: Bool = false
     @Published var isCapsLocked: Bool = false
     /// What the field being edited asks for. Driven by the text document proxy.
@@ -376,7 +402,9 @@ class KeyboardState: ObservableObject {
     }
 
     func resetLearningPreview() {
-        currentLayer = .letters
+        primaryLayer = .letters
+        mirrorLayer = .letters
+        activeHalfIsMirror = false
         isShifted = false
         isShiftAutomatic = false
         isCapsLocked = false
@@ -434,6 +462,12 @@ class KeyboardState: ObservableObject {
             guard let self, self.noticeToken == token else { return }
             self.notice = nil
         }
+    }
+
+    /// Takes the notice down early, e.g. once the work it announced is done.
+    func clearNotice() {
+        noticeToken += 1
+        notice = nil
     }
 
     // MARK: - Clipboard image chip
@@ -672,7 +706,11 @@ class KeyboardState: ObservableObject {
     // MARK: - Current Grid
 
     var currentGrid: [[KeyConfig]] {
-        switch currentLayer {
+        grid(for: currentLayer)
+    }
+
+    func grid(for layer: KeyboardLayer) -> [[KeyConfig]] {
+        switch layer {
         case .letters:
             return KeyboardLayoutData.activeLetterGrid()
         case .numbers:
