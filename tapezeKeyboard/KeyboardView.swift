@@ -81,6 +81,8 @@ struct KeyboardView: View {
     /// The finger that held the globe to start repositioning; it can drag
     /// its half straight away, and lifting it doesn't end repositioning.
     @State private var repositionHoldTouch: ObjectIdentifier?
+    /// The finger that landed on the clipboard image chip, if any.
+    @State private var clipboardChipTouch: ObjectIdentifier?
 
     private let gridRows = 3
     private let gridCols = 3
@@ -466,6 +468,17 @@ struct KeyboardView: View {
                         .allowsHitTesting(false)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if let offer = state.clipboardImageOffer, showsClipboardChip {
+                    let frame = ClipboardImageChip.frame(totalWidth: totalWidth)
+                    ClipboardImageChipView(thumbnail: offer.thumbnail, theme: state.theme)
+                        .frame(width: frame.width, height: frame.height)
+                        .offset(x: frame.minX, y: frame.minY)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: state.clipboardImageOffer)
             .overlay(alignment: .top) {
                 if let notice = state.notice {
                     Text(notice)
@@ -1167,6 +1180,9 @@ struct KeyboardView: View {
         )
         let g = layoutGeometry(size: size)
         let point = sample.local
+        if clipboardChipConsumes(touch, phase: phase, at: point, totalWidth: g.totalWidth) {
+            return
+        }
         // Touches from beside the input view only matter when a split half
         // has been moved out there.
         if phase == .began, point.x < 0 || point.x > g.totalWidth {
@@ -1891,6 +1907,42 @@ struct KeyboardView: View {
             guard token == toolSettleToken else { return }
             withAnimation(.easeOut(duration: 0.2)) { toolWheel.isScrolling = false }
         }
+    }
+
+    /// Whether the clipboard image chip is drawn and takes touches.
+    private var showsClipboardChip: Bool {
+        !state.isEmojiPickerOpen && !state.isRepositioningSplit
+    }
+
+    /// Gives touches on the clipboard image chip to the chip. A tap on it
+    /// explains how to paste the image; a touch anywhere else puts the chip
+    /// away and goes on to the keys as usual.
+    private func clipboardChipConsumes(
+        _ touch: ObjectIdentifier,
+        phase: MultiTouchSurface.Phase,
+        at point: CGPoint,
+        totalWidth: CGFloat
+    ) -> Bool {
+        if touch == clipboardChipTouch {
+            guard phase == .ended || phase == .cancelled else { return true }
+            clipboardChipTouch = nil
+            let frame = ClipboardImageChip.frame(totalWidth: totalWidth).insetBy(dx: -12, dy: -12)
+            if phase == .ended, frame.contains(point) {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                withAnimation(.easeOut(duration: 0.2)) {
+                    state.dismissClipboardImage()
+                    state.showNotice(ClipboardPaste.imageNotice)
+                }
+            }
+            return true
+        }
+        guard phase == .began, state.clipboardImageOffer != nil, showsClipboardChip else { return false }
+        if ClipboardImageChip.frame(totalWidth: totalWidth).contains(point) {
+            clipboardChipTouch = touch
+            return true
+        }
+        state.dismissClipboardImage()
+        return false
     }
 
     /// Types the clipboard's text, or explains why there is none to type.
@@ -3308,6 +3360,51 @@ private struct EmojiPickerView: View {
                 }
             }
         }
+    }
+}
+
+/// The clipboard image chip: a thumbnail of the copied image beside
+/// "Photo / Tap the text box, then Paste".
+private struct ClipboardImageChipView: View {
+    let thumbnail: Image?
+    let theme: KeyboardTheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                if let thumbnail {
+                    thumbnail
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: "photo")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(theme.specialTextColor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(theme.keyboardBackground)
+                }
+            }
+            .frame(width: ClipboardImageChip.thumbnailSide, height: ClipboardImageChip.thumbnailSide)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(ClipboardImageChip.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(theme.specialTextColor)
+                Text(ClipboardImageChip.subtitle)
+                    .font(.system(size: 12))
+                    .foregroundColor(theme.specialTextColor.opacity(0.7))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(theme.activeKeyBackground)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        )
     }
 }
 

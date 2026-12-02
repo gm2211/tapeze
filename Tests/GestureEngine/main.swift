@@ -552,6 +552,22 @@ do {
     expect("no Full Access asks for it", r(false), "\(ClipboardPaste.notice(ClipboardPaste.noAccessNotice))")
 }
 
+print("\nClipboard image chip")
+do {
+    func offer(_ access: Bool = true, img: Bool = true, change: Int = 5, dismissed: Int? = nil) -> String {
+        "\(ClipboardImageChip.shouldOffer(hasFullAccess: access, hasImages: img, changeCount: change, dismissedChange: dismissed))"
+    }
+    expect("a copied image is offered", offer(), "true")
+    expect("no image, no chip", offer(img: false), "false")
+    expect("without Full Access the clipboard can't be read", offer(false), "false")
+    expect("a dismissed image stays dismissed", offer(dismissed: 5), "false")
+    expect("a newly copied image is offered again", offer(change: 6, dismissed: 5), "true")
+    let phone = ClipboardImageChip.frame(totalWidth: 402)
+    expect("the chip is centred at its full width on a phone", "\(phone.minX) \(phone.width)", "76.0 250.0")
+    let narrow = ClipboardImageChip.frame(totalWidth: 200)
+    expect("a narrow keyboard keeps 16pt margins", "\(narrow.minX) \(narrow.width)", "16.0 168.0")
+}
+
 print("\nSplit keyboard: a palm on the outer edge is not a second thumb")
 
 /// A split (or single) keyboard driven by raw finger events, wired the way

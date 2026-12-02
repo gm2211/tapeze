@@ -436,6 +436,41 @@ class KeyboardState: ObservableObject {
         }
     }
 
+    // MARK: - Clipboard image chip
+
+    /// An image on the clipboard, offered as a chip at the top of the keyboard.
+    struct ClipboardImageOffer: Equatable {
+        /// `UIPasteboard.changeCount` when the image was seen.
+        let changeCount: Int
+        /// A small decoded copy, or nil while it loads or if it can't be read.
+        var thumbnail: Image?
+
+        static func == (a: Self, b: Self) -> Bool {
+            a.changeCount == b.changeCount && (a.thumbnail == nil) == (b.thumbnail == nil)
+        }
+    }
+
+    @Published private(set) var clipboardImageOffer: ClipboardImageOffer? = nil
+    /// The clipboard change whose chip was tapped or typed past.
+    private(set) var dismissedClipboardChange: Int?
+
+    func offerClipboardImage(changeCount: Int, thumbnail: Image?) {
+        let offer = ClipboardImageOffer(changeCount: changeCount, thumbnail: thumbnail)
+        if clipboardImageOffer != offer { clipboardImageOffer = offer }
+    }
+
+    /// Hides the chip without putting the image away, e.g. when it left the clipboard.
+    func withdrawClipboardImage() {
+        if clipboardImageOffer != nil { clipboardImageOffer = nil }
+    }
+
+    /// Puts this image away for good: it is not offered again until something new is copied.
+    func dismissClipboardImage() {
+        guard let offer = clipboardImageOffer else { return }
+        dismissedClipboardChange = offer.changeCount
+        clipboardImageOffer = nil
+    }
+
     // MARK: - Tool column
 
     /// Emoji the tool column shows, most-picked first. Re-ranked only when
