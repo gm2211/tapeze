@@ -67,6 +67,10 @@ struct KeyboardView: View {
     /// keyboard's mirror half, so it is read as the same spot on the primary
     /// half. Fixed at touchdown so a swipe keeps its direction and length.
     @State private var splitTouchOffsets: [ObjectIdentifier: CGFloat] = [:]
+    /// Whether the logical gesture being typed came down on the split
+    /// keyboard's mirror half. Each half has its own layer, so the gesture's
+    /// keys are read on the layer of the half it was typed on.
+    @State private var gestureHalfIsMirror = false
     /// Shift from hit-test space back to where the finger really is, for the
     /// finger that just landed. The trail stores real positions, so a trail
     /// already drawn on one half stays there when the next tap lands on the
@@ -332,7 +336,8 @@ struct KeyboardView: View {
                     layoutOriginX: layoutOriginX,
                     mainGridWidth: mainGridWidth,
                     backspaceRailWidth: backspaceRailWidth,
-                    railOnRight: state.commandBarOnRight
+                    railOnRight: state.commandBarOnRight,
+                    layer: state.primaryLayer
                 )
 
                 latticeKeyboard(
@@ -343,7 +348,8 @@ struct KeyboardView: View {
                     keySide: keyWidth,
                     rowHeight: keyHeight,
                     bottomRowHeight: spaceBarHeight,
-                    armWidth: armWidth
+                    armWidth: armWidth,
+                    layer: state.primaryLayer
                 )
                 .frame(width: mainGridWidth, height: mainGridHeight)
                 .position(x: layoutOriginX + mainGridWidth / 2, y: topInset + mainGridHeight / 2)
@@ -398,7 +404,8 @@ struct KeyboardView: View {
                         layoutOriginX: splitMirror.gridX,
                         mainGridWidth: mainGridWidth,
                         backspaceRailWidth: backspaceRailWidth,
-                        railOnRight: splitMirror.railOnRight
+                        railOnRight: splitMirror.railOnRight,
+                        layer: state.mirrorLayer
                     )
 
                     latticeKeyboard(
@@ -410,6 +417,7 @@ struct KeyboardView: View {
                         rowHeight: keyHeight,
                         bottomRowHeight: spaceBarHeight,
                         armWidth: armWidth,
+                        layer: state.mirrorLayer,
                         registersRegions: false
                     )
                     .frame(width: mainGridWidth, height: mainGridHeight)
@@ -441,6 +449,11 @@ struct KeyboardView: View {
             .onAppear { isSplitShown = splitMirror != nil }
             .onChange(of: splitMirror != nil) { shown in
                 isSplitShown = shown
+                // A half that appears starts on the layer the keyboard was
+                // showing; one that goes away hands typing back to the left.
+                state.mirrorLayer = state.primaryLayer
+                gestureHalfIsMirror = false
+                activateHalf(onMirror: false)
             }
             .onChange(of: state.currentLayer) { _ in
                 registerHitLayout(hitLayout)
@@ -547,6 +560,7 @@ struct KeyboardView: View {
         rowHeight: CGFloat,
         bottomRowHeight: CGFloat,
         armWidth: CGFloat = 0,
+        layer: KeyboardLayer,
         registersRegions: Bool = true
     ) -> some View {
         let mainX = state.commandBarOnRight ? 0 : commandColWidth
@@ -559,6 +573,7 @@ struct KeyboardView: View {
                 height: mainGridHeight,
                 rowHeight: rowHeight,
                 armWidth: armWidth,
+                layer: layer,
                 registersRegions: registersRegions
             )
                 .frame(width: mainGridWidth, height: mainGridHeight)
@@ -574,7 +589,7 @@ struct KeyboardView: View {
             )
 
             internalCommandDiamond(
-                config: KeyConfig(tap: state.currentLayer == .letters ? "123" : "abc", specialAction: .toggleLayer, displayLabel: state.currentLayer == .letters ? "123" : "abc"),
+                config: KeyConfig(tap: layer == .letters ? "123" : "abc", specialAction: .toggleLayer, displayLabel: layer == .letters ? "123" : "abc"),
                 position: GridPosition(row: 1, col: commandBarCol),
                 size: diamondSide,
                 center: CGPoint(x: mainX + keySide * 2 + spacing * 1.5, y: rowHeight + spacing / 2),
@@ -623,7 +638,8 @@ struct KeyboardView: View {
         layoutOriginX: CGFloat,
         mainGridWidth: CGFloat,
         backspaceRailWidth: CGFloat,
-        railOnRight: Bool
+        railOnRight: Bool,
+        layer: KeyboardLayer
     ) -> some View {
         let gridBottom = stripHeight + mainGridHeight
         // The bottom row is drawn below a `spacing` gap like the key rows. Its touch
@@ -640,7 +656,8 @@ struct KeyboardView: View {
         let cornerWidth = max(cornerMaxX - cornerMinX, 0)
         let bottomControls = bottomControlMetrics(
             layoutOriginX: layoutOriginX,
-            mainGridWidth: mainGridWidth
+            mainGridWidth: mainGridWidth,
+            layer: layer
         )
 
         return ZStack(alignment: .topLeading) {
@@ -705,10 +722,10 @@ struct KeyboardView: View {
                 .position(x: cornerMinX + cornerWidth / 2, y: spaceTop + spaceHeight / 2)
 
             Group {
-                if state.currentLayer == .letters && state.showCenterLabels {
+                if layer == .letters && state.showCenterLabels {
                     Text("␣")
                         .font(.system(size: min(max(spaceHeight * 0.34, 19), 30), weight: .medium, design: .rounded))
-                } else if state.currentLayer != .letters {
+                } else if layer != .letters {
                     Image(systemName: "space")
                         .font(.system(size: min(max(spaceHeight * 0.38, 20), 30), weight: .medium))
                 }
@@ -919,6 +936,12 @@ struct KeyboardView: View {
             isSplit: isSplit
         )
         for step in steps {
+            // A step finishing the earlier finger's gesture keeps that
+            // finger's half; a new gesture takes the half it landed on.
+            if case .begin = step {
+                gestureHalfIsMirror = onMirror
+            }
+            activateHalf(onMirror: gestureHalfIsMirror)
             switch step {
             case .begin(let point):
                 beginLogicalGesture(at: point, ctx: ctx)
@@ -930,6 +953,17 @@ struct KeyboardView: View {
             case .abandon:
                 abandonStaleGesture()
             }
+        }
+    }
+
+    /// Points the state's layer at one split half, and re-registers the hit
+    /// regions when that half shows another layer (the number layer's zero
+    /// key narrows the space bar).
+    private func activateHalf(onMirror: Bool) {
+        guard state.activeHalfIsMirror != onMirror else { return }
+        state.activeHalfIsMirror = onMirror
+        if let layout = registeredHitLayout.key?.layout {
+            syncHitLayout(layout)
         }
     }
 
@@ -1423,9 +1457,10 @@ struct KeyboardView: View {
 
     private func bottomControlMetrics(
         layoutOriginX: CGFloat,
-        mainGridWidth: CGFloat
+        mainGridWidth: CGFloat,
+        layer: KeyboardLayer? = nil
     ) -> BottomControlMetrics {
-        guard state.currentLayer != .letters else {
+        guard (layer ?? state.currentLayer) != .letters else {
             return BottomControlMetrics(
                 spaceX: layoutOriginX,
                 spaceWidth: mainGridWidth,
@@ -1515,13 +1550,14 @@ struct KeyboardView: View {
         height: CGFloat,
         rowHeight: CGFloat,
         armWidth: CGFloat = 0,
+        layer: KeyboardLayer,
         registersRegions: Bool = true
     ) -> some View {
         let colWidth = max((width - spacing * CGFloat(gridCols - 1)) / CGFloat(gridCols), 1)
-        let grid = state.currentGrid
-        let isSymbolOverlay = state.currentLayer == .letters && state.isSymbolOverlayActive && state.showSymbolLabels
-        let showCenter = state.currentLayer == .letters ? state.showCenterLabels : true
-        let showSwipes = state.currentLayer == .letters ? state.showCenterLabels : state.showSymbolLabels
+        let grid = state.grid(for: layer)
+        let isSymbolOverlay = layer == .letters && state.isSymbolOverlayActive && state.showSymbolLabels
+        let showCenter = layer == .letters ? state.showCenterLabels : true
+        let showSwipes = layer == .letters ? state.showCenterLabels : state.showSymbolLabels
 
         VStack(spacing: spacing) {
             ForEach(0..<gridRows, id: \.self) { row in
@@ -1550,7 +1586,7 @@ struct KeyboardView: View {
                         }
                         .frame(width: colWidth, height: rowHeight)
                         .overlay(
-                            overlaysForKey(at: pos, size: CGSize(width: colWidth, height: rowHeight))
+                            overlaysForKey(at: pos, size: CGSize(width: colWidth, height: rowHeight), layer: layer)
                         )
                     }
                 }
@@ -1749,7 +1785,7 @@ struct KeyboardView: View {
     // MARK: - Overlays
 
     @ViewBuilder
-    private func overlaysForKey(at pos: GridPosition, size: CGSize) -> some View {
+    private func overlaysForKey(at pos: GridPosition, size: CGSize, layer: KeyboardLayer) -> some View {
         ZStack {
             // Tab indicator on key (2,0)
             if pos.row == 2 && pos.col == 0 {
@@ -1773,7 +1809,7 @@ struct KeyboardView: View {
             }
 
             // URL shortcut on h key.
-            if pos == KeyboardLayoutData.dotComPosition && state.currentLayer == .letters && state.isURLField && state.showCenterLabels {
+            if pos == KeyboardLayoutData.dotComPosition && layer == .letters && state.isURLField && state.showCenterLabels {
                 Text(".com")
                     .font(.system(size: min(size.width, size.height) * 0.16, weight: .medium, design: .rounded))
                     .foregroundColor(state.theme.swipeColor)
