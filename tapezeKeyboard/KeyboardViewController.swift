@@ -3,6 +3,7 @@ import SwiftUI
 import Combine
 import ImageIO
 import UniformTypeIdentifiers
+import Vision
 
 class KeyboardViewController: UIInputViewController {
 
@@ -108,26 +109,13 @@ class KeyboardViewController: UIInputViewController {
                 // activationIndicatorView], index past the end of its key
                 // list), so never switch by accident.
                 guard CACurrentMediaTime() - self.lastKeystrokeTime > Self.globeTypingGuard else { return }
-                // Freeze our size before iOS starts the swap, not only once
-                // viewWillDisappear arrives: the swap begins inside this call.
-                self.isLeaving = true
-                self.isOnScreen = false
-                let disappearances = self.disappearCount
-                self.advanceToNextInputMode()
-                // With no other keyboard to go to, iOS keeps us on screen and
-                // never calls viewWillDisappear: unfreeze after a moment.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                    guard let self,
-                          self.isLeaving,
-                          self.disappearCount == disappearances,
-                          self.view.window != nil else { return }
-                    self.isLeaving = false
-                    self.isOnScreen = true
-                    self.scheduleHeightCorrectionIfNeeded()
-                }
+                self.leaveForNextKeyboard()
             },
             onToolAction: { [weak self] action in
                 self?.performToolAction(action)
+            },
+            onClipboardImageAction: { [weak self] part in
+                self?.performClipboardImageAction(part)
             },
             onDictation: { [weak self] in
                 self?.startDictation()
@@ -580,6 +568,29 @@ class KeyboardViewController: UIInputViewController {
         scheduleHeightCorrectionIfNeeded()
     }
 
+    // MARK: - Leaving for the next keyboard
+
+    /// Hands over to the next keyboard, freezing our size first.
+    private func leaveForNextKeyboard() {
+        // Freeze our size before iOS starts the swap, not only once
+        // viewWillDisappear arrives: the swap begins inside this call.
+        isLeaving = true
+        isOnScreen = false
+        let disappearances = disappearCount
+        advanceToNextInputMode()
+        // With no other keyboard to go to, iOS keeps us on screen and
+        // never calls viewWillDisappear: unfreeze after a moment.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self,
+                  self.isLeaving,
+                  self.disappearCount == disappearances,
+                  self.view.window != nil else { return }
+            self.isLeaving = false
+            self.isOnScreen = true
+            self.scheduleHeightCorrectionIfNeeded()
+        }
+    }
+
     // MARK: - Clipboard image chip
 
     private var lastClipboardChangeChecked: Int?
@@ -614,6 +625,63 @@ class KeyboardViewController: UIInputViewController {
                 )
             }
         }
+    }
+
+    /// The strip's two buttons. Neither inserts the image, which a keyboard
+    /// can't do: one hands over to the next keyboard, whose own paste
+    /// suggestion can; the other types the text found in the image.
+    private func performClipboardImageAction(_ part: ClipboardImageChip.Part) {
+        switch part {
+        case .otherKeyboard:
+            leaveForNextKeyboard()
+        case .insertText:
+            insertClipboardImageText()
+        case .thumbnail, .close:
+            break
+        }
+    }
+
+    /// Reads the text in the clipboard's image off the main thread and types
+    /// it where the cursor is.
+    private func insertClipboardImageText() {
+        let change = UIPasteboard.general.changeCount
+        keyboardState.showNotice(ClipboardImageChip.readingNotice, for: 20)
+        thumbnailQueue.async { [weak self] in
+            let outcome: String
+            var text: String?
+            if let image = Self.clipboardThumbnail(maxPixels: ClipboardImageChip.textRecognitionPixels)?.cgImage {
+                text = ClipboardImageChip.typedText(fromLines: Self.recognizedLines(in: image))
+                outcome = ClipboardImageChip.noTextNotice
+            } else {
+                outcome = ClipboardImageChip.unreadableNotice
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Something else was copied meanwhile: this text is stale.
+                guard UIPasteboard.general.changeCount == change, let text else {
+                    self.keyboardState.showNotice(outcome)
+                    return
+                }
+                self.keyboardState.clearNotice()
+                self.dictationWillType()
+                self.textDocumentProxy.insertText(text)
+                self.editHistory.recordInsert(text)
+                self.scheduleInputContextUpdate()
+            }
+        }
+    }
+
+    /// The lines of text Vision finds in an image, top to bottom.
+    private static func recognizedLines(in image: CGImage) -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        do {
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        } catch {
+            return []
+        }
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 
     /// The clipboard's first image, decoded small. Reads the encoded bytes
