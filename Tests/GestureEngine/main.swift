@@ -563,9 +563,34 @@ do {
     expect("a dismissed image stays dismissed", offer(dismissed: 5), "false")
     expect("a newly copied image is offered again", offer(change: 6, dismissed: 5), "true")
     let phone = ClipboardImageChip.frame(totalWidth: 402)
-    expect("the chip is centred at its full width on a phone", "\(phone.minX) \(phone.width)", "76.0 250.0")
+    expect("the strip is centred at its full width on a phone", "\(phone.minX) \(phone.width)", "31.0 340.0")
     let narrow = ClipboardImageChip.frame(totalWidth: 200)
     expect("a narrow keyboard keeps 16pt margins", "\(narrow.minX) \(narrow.width)", "16.0 168.0")
+
+    func part(_ x: CGFloat, _ y: CGFloat = 20, width: CGFloat = 402) -> String {
+        ClipboardImageChip.part(at: CGPoint(x: x, y: y), totalWidth: width).map { "\($0)" } ?? "nil"
+    }
+    expect("the left end is the thumbnail", part(40), "thumbnail")
+    expect("the first button hands over to the other keyboard", part(120), "otherKeyboard")
+    expect("the second button inserts the text", part(290), "insertText")
+    expect("the right end closes", part(360), "close")
+    expect("the gap between the buttons belongs to the one on its left", part(31 + 38 + 151 + 3), "otherKeyboard")
+    expect("below the strip is the keys", part(120, 60), "nil")
+    expect("beside the strip is the keys", part(10), "nil")
+    let frames = ClipboardImageChip.partFrames(in: phone.size)
+    expect("the parts run left to right without overlapping",
+           "\(zip(frames, frames.dropFirst()).allSatisfy { $0.frame.maxX <= $1.frame.minX })", "true")
+    expect("the parts stay inside the strip",
+           "\(frames.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= phone.width })", "true")
+    expect("phone buttons are wide enough for their labels",
+           "\(frames[1].frame.width >= ClipboardImageChip.labelMinButtonWidth && frames[2].frame.width >= ClipboardImageChip.labelMinButtonWidth)", "true")
+    let tight = ClipboardImageChip.partFrames(in: narrow.size)
+    expect("a narrow strip still has room for both buttons", "\(tight[1].frame.width > 30 && tight[2].frame.width > 30)", "true")
+
+    expect("recognised lines are typed one per line",
+           ClipboardImageChip.typedText(fromLines: [" Hello ", "", "world"]) ?? "nil", "Hello\nworld")
+    expect("an image with no text types nothing",
+           ClipboardImageChip.typedText(fromLines: ["  ", ""]) ?? "nil", "nil")
 }
 
 print("\nSplit keyboard: a palm on the outer edge is not a second thumb")

@@ -464,6 +464,12 @@ class KeyboardState: ObservableObject {
         }
     }
 
+    /// Takes the notice down early, e.g. once the work it announced is done.
+    func clearNotice() {
+        noticeToken += 1
+        notice = nil
+    }
+
     // MARK: - Clipboard image chip
 
     /// An image on the clipboard, offered as a chip at the top of the keyboard.

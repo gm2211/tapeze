@@ -17,6 +17,9 @@ struct KeyboardView: View {
     let onNextKeyboard: (() -> Void)?
     /// Undo, redo and copy from the tool column.
     var onToolAction: (ToolColumnAction) -> Void = { _ in }
+    /// A button on the clipboard image strip: switch keyboard, or type the
+    /// text in the image.
+    var onClipboardImageAction: (ClipboardImageChip.Part) -> Void = { _ in }
     var onDictation: (() -> Void)? = nil
     /// Opens the app's Left column settings (long-press on the column).
     var onOpenToolSettings: (() -> Void)? = nil
@@ -87,6 +90,8 @@ struct KeyboardView: View {
     @State private var repositionHoldTouch: ObjectIdentifier?
     /// The finger that landed on the clipboard image chip, if any.
     @State private var clipboardChipTouch: ObjectIdentifier?
+    /// The part of the clipboard image strip under the finger, drawn pressed.
+    @State private var clipboardChipPressed: ClipboardImageChip.Part?
 
     private let gridRows = 3
     private let gridCols = 3
@@ -484,7 +489,11 @@ struct KeyboardView: View {
             .overlay(alignment: .topLeading) {
                 if let offer = state.clipboardImageOffer, showsClipboardChip {
                     let frame = ClipboardImageChip.frame(totalWidth: totalWidth)
-                    ClipboardImageChipView(thumbnail: offer.thumbnail, theme: state.theme)
+                    ClipboardImageChipView(
+                        thumbnail: offer.thumbnail,
+                        theme: state.theme,
+                        pressed: clipboardChipPressed
+                    )
                         .frame(width: frame.width, height: frame.height)
                         .offset(x: frame.minX, y: frame.minY)
                         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -1950,9 +1959,9 @@ struct KeyboardView: View {
         !state.isEmojiPickerOpen && !state.isRepositioningSplit
     }
 
-    /// Gives touches on the clipboard image chip to the chip. A tap on it
-    /// explains how to paste the image; a touch anywhere else puts the chip
-    /// away and goes on to the keys as usual.
+    /// Gives touches on the clipboard image strip to the strip. Lifting on
+    /// the part the finger went down on runs it; a touch anywhere else puts
+    /// the strip away and goes on to the keys as usual.
     private func clipboardChipConsumes(
         _ touch: ObjectIdentifier,
         phase: MultiTouchSurface.Phase,
@@ -1961,24 +1970,37 @@ struct KeyboardView: View {
     ) -> Bool {
         if touch == clipboardChipTouch {
             guard phase == .ended || phase == .cancelled else { return true }
+            let part = clipboardChipPressed
             clipboardChipTouch = nil
+            clipboardChipPressed = nil
             let frame = ClipboardImageChip.frame(totalWidth: totalWidth).insetBy(dx: -12, dy: -12)
-            if phase == .ended, frame.contains(point) {
-                UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                withAnimation(.easeOut(duration: 0.2)) {
-                    state.dismissClipboardImage()
-                    state.showNotice(ClipboardPaste.imageNotice)
-                }
+            if phase == .ended, let part, frame.contains(point) {
+                performClipboardChipPart(part)
             }
             return true
         }
         guard phase == .began, state.clipboardImageOffer != nil, showsClipboardChip else { return false }
-        if ClipboardImageChip.frame(totalWidth: totalWidth).contains(point) {
+        if let part = ClipboardImageChip.part(at: point, totalWidth: totalWidth) {
             clipboardChipTouch = touch
+            clipboardChipPressed = part
             return true
         }
         state.dismissClipboardImage()
         return false
+    }
+
+    private func performClipboardChipPart(_ part: ClipboardImageChip.Part) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        switch part {
+        case .thumbnail:
+            // The strip stays: the hint is about the image still on offer.
+            withAnimation(.easeOut(duration: 0.2)) { state.showNotice(ClipboardImageChip.pasteHint) }
+        case .close:
+            withAnimation(.easeOut(duration: 0.2)) { state.dismissClipboardImage() }
+        case .otherKeyboard, .insertText:
+            withAnimation(.easeOut(duration: 0.2)) { state.dismissClipboardImage() }
+            onClipboardImageAction(part)
+        }
     }
 
     /// Types the clipboard's text, or explains why there is none to type.
@@ -3399,14 +3421,36 @@ private struct EmojiPickerView: View {
     }
 }
 
-/// The clipboard image chip: a thumbnail of the copied image beside
-/// "Photo / Tap the text box, then Paste".
+/// The clipboard image strip: a thumbnail of the copied image, a button for
+/// each thing a keyboard can do with it, and a close mark. Drawn from
+/// `ClipboardImageChip.partFrames`, the same rects touches are tested against.
 private struct ClipboardImageChipView: View {
     let thumbnail: Image?
     let theme: KeyboardTheme
+    let pressed: ClipboardImageChip.Part?
 
     var body: some View {
-        HStack(spacing: 10) {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(ClipboardImageChip.partFrames(in: geo.size).enumerated()), id: \.offset) { _, entry in
+                    partView(entry.part, width: entry.frame.width)
+                        .frame(width: entry.frame.width, height: entry.frame.height)
+                        .offset(x: entry.frame.minX, y: entry.frame.minY)
+                }
+            }
+        }
+        .background(
+            Capsule(style: .continuous)
+                .fill(theme.keyBackground)
+                .overlay(Capsule(style: .continuous).stroke(theme.specialTextColor.opacity(0.35), lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+        )
+    }
+
+    @ViewBuilder
+    private func partView(_ part: ClipboardImageChip.Part, width: CGFloat) -> some View {
+        switch part {
+        case .thumbnail:
             Group {
                 if let thumbnail {
                     thumbnail
@@ -3414,33 +3458,64 @@ private struct ClipboardImageChipView: View {
                         .aspectRatio(contentMode: .fill)
                 } else {
                     Image(systemName: "photo")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundColor(theme.specialTextColor)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(theme.keyboardBackground)
                 }
             }
             .frame(width: ClipboardImageChip.thumbnailSide, height: ClipboardImageChip.thumbnailSide)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .clipShape(Circle())
+            .opacity(pressed == .thumbnail ? 0.6 : 1)
+        case .otherKeyboard:
+            button(
+                symbol: "keyboard",
+                title: ClipboardImageChip.otherKeyboardTitle,
+                width: width,
+                fill: theme.specialTextColor,
+                text: theme.keyboardBackground,
+                isPressed: pressed == .otherKeyboard
+            )
+        case .insertText:
+            button(
+                symbol: "text.viewfinder",
+                title: ClipboardImageChip.insertTextTitle,
+                width: width,
+                fill: theme.activeKeyBackground,
+                text: theme.specialTextColor,
+                isPressed: pressed == .insertText
+            )
+        case .close:
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(theme.specialTextColor.opacity(pressed == .close ? 1 : 0.6))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ClipboardImageChip.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(theme.specialTextColor)
-                Text(ClipboardImageChip.subtitle)
-                    .font(.system(size: 12))
-                    .foregroundColor(theme.specialTextColor.opacity(0.7))
+    private func button(
+        symbol: String,
+        title: String,
+        width: CGFloat,
+        fill: Color,
+        text: Color,
+        isPressed: Bool
+    ) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+            if width >= ClipboardImageChip.labelMinButtonWidth {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 0)
         }
+        .foregroundColor(text)
         .padding(.horizontal, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(theme.activeKeyBackground)
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Capsule(style: .continuous).fill(fill))
+        .opacity(isPressed ? 0.6 : 1)
     }
 }
 
