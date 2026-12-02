@@ -154,7 +154,7 @@ do {
     buffer.moveCursor(byWords: 1)
     equal(buffer.beforeCursor, "around six,", "moving forward a word lands after six,")
     buffer.deleteBackward(4)
-    buffer.insert("seven")
+    buffer.insert("seven,")
     equal(buffer.text, "around seven, can", "editing mid-phrase keeps the rest")
     buffer.moveCursor(by: 100)
     buffer.deleteWordBackward()
