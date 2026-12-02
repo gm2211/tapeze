@@ -49,6 +49,7 @@ class KeyboardViewController: UIInputViewController {
         let keyboardView = KeyboardView(
             state: keyboardState,
             onCharacter: { [weak self] char in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.recordTypedForDebug(char)
                 self?.textDocumentProxy.insertText(char)
@@ -56,6 +57,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onBackspace: { [weak self] in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.recordTypedForDebug("⌫")
                 self?.recordBackspace()
@@ -63,22 +65,26 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onDeleteWord: { [weak self] in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
             },
             onDeleteLine: { [weak self] in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.deleteCurrentLineBeforeCursor()
                 self?.scheduleInputContextUpdate()
             },
             onEnter: { [weak self] in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.textDocumentProxy.insertText("\n")
                 self?.editHistory.recordInsert("\n")
                 self?.scheduleInputContextUpdate()
             },
             onMoveCursor: { [weak self] offset in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
                 // Steps are replayed at the cursor, so they no longer line up.
@@ -86,12 +92,20 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onMoveCursorByWord: { [weak self] words in
+                self?.noteKeystroke()
                 self?.dictationWillType()
                 self?.moveCursor(byWords: words)
                 self?.scheduleInputContextUpdate()
             },
             onNextKeyboard: { [weak self] in
                 guard let self else { return }
+                // A globe "tap" in the middle of a typing burst is a misread
+                // keystroke, not a request to leave. Switching is costly on
+                // the unfolded Duo: iOS 27.2.1 crashes the host app inside
+                // its own switch (-[UIKeyboardLayoutStar
+                // activationIndicatorView], index past the end of its key
+                // list), so never switch by accident.
+                guard CACurrentMediaTime() - self.lastKeystrokeTime > Self.globeTypingGuard else { return }
                 // Freeze our size before iOS starts the swap, not only once
                 // viewWillDisappear arrives: the swap begins inside this call.
                 self.isLeaving = true
@@ -453,6 +467,15 @@ class KeyboardViewController: UIInputViewController {
     /// A key is about to type. Mid-dictation, keep the mic on: what was said
     /// stays put, the key types after it, and the next words follow that.
     /// With the app's mic (or an error showing), just finish.
+    /// When the user last typed, deleted or moved the cursor.
+    private var lastKeystrokeTime: CFTimeInterval = 0
+    /// A globe tap this soon after a keystroke is ignored as a misfire.
+    private static let globeTypingGuard: CFTimeInterval = 0.4
+
+    private func noteKeystroke() {
+        lastKeystrokeTime = CACurrentMediaTime()
+    }
+
     private func dictationWillType() {
         if isDictatingInKeyboard {
             if !dictationTyped.isEmpty { dictatedAnything = true }
