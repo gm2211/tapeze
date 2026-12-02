@@ -1,6 +1,8 @@
 import UIKit
 import SwiftUI
 import Combine
+import ImageIO
+import UniformTypeIdentifiers
 
 class KeyboardViewController: UIInputViewController {
 
@@ -494,6 +496,7 @@ class KeyboardViewController: UIInputViewController {
     /// Back from the app after the hop: pick up the session it started.
     @objc private func hostDidBecomeActive() {
         syncDictation()
+        refreshClipboardImageChip()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -516,6 +519,7 @@ class KeyboardViewController: UIInputViewController {
         applyKeyboardHeight(keyboardState.effectiveKeyboardHeight, animated: false, force: true)
         updateInputContext()
         syncDictation()
+        refreshClipboardImageChip()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -551,6 +555,63 @@ class KeyboardViewController: UIInputViewController {
         publishMeasuredHeight()
         updateHorizontalBleed()
         scheduleHeightCorrectionIfNeeded()
+    }
+
+    // MARK: - Clipboard image chip
+
+    private var lastClipboardChangeChecked: Int?
+    private let thumbnailQueue = DispatchQueue(label: "tapeze.clipboard-thumbnail", qos: .userInitiated)
+
+    /// Shows the "Photo" chip while the clipboard holds an image. `hasImages`
+    /// and `changeCount` only describe the clipboard, so checking them reads
+    /// nothing; the image itself is read once per copy, for the thumbnail.
+    private func refreshClipboardImageChip() {
+        let board = UIPasteboard.general
+        let change = board.changeCount
+        lastClipboardChangeChecked = change
+        guard ClipboardImageChip.shouldOffer(
+            hasFullAccess: hasFullAccess,
+            hasImages: board.hasImages,
+            changeCount: change,
+            dismissedChange: keyboardState.dismissedClipboardChange
+        ) else {
+            keyboardState.withdrawClipboardImage()
+            return
+        }
+        if keyboardState.clipboardImageOffer?.changeCount == change { return }
+        keyboardState.offerClipboardImage(changeCount: change, thumbnail: nil)
+        thumbnailQueue.async { [weak self] in
+            let image = Self.clipboardThumbnail(maxPixels: ClipboardImageChip.thumbnailPixels)
+            DispatchQueue.main.async {
+                guard let self, let image,
+                      self.keyboardState.clipboardImageOffer?.changeCount == change else { return }
+                self.keyboardState.offerClipboardImage(
+                    changeCount: change,
+                    thumbnail: Image(uiImage: image)
+                )
+            }
+        }
+    }
+
+    /// The clipboard's first image, decoded small. Reads the encoded bytes
+    /// and lets ImageIO downsample them, so a full-size screenshot is never
+    /// decoded inside the keyboard's tight memory limit.
+    private static func clipboardThumbnail(maxPixels: CGFloat) -> UIImage? {
+        let board = UIPasteboard.general
+        let imageTypes = board.types.filter { UTType($0)?.conforms(to: .image) == true }
+        for type in imageTypes {
+            guard let data = board.data(forPasteboardType: type),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            ]
+            if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cg)
+            }
+        }
+        return nil
     }
 
     // MARK: - Size readout
@@ -1090,6 +1151,10 @@ class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         updateInputContext()
+        // Something may have been copied while the keyboard stayed up.
+        if UIPasteboard.general.changeCount != lastClipboardChangeChecked {
+            refreshClipboardImageChip()
+        }
     }
 
     private func updateInputContext() {

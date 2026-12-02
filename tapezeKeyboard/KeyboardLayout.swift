@@ -869,6 +869,40 @@ enum ClipboardPaste: Equatable {
     }
 }
 
+/// The chip that floats at the top of the keyboard while the clipboard holds
+/// an image, like the system keyboard's "Photo / Paste from…" suggestion.
+/// A keyboard can't insert the image (see `ClipboardPaste`), so the chip
+/// shows what is on the clipboard and says how to paste it.
+enum ClipboardImageChip {
+    static let title = "Photo"
+    static let subtitle = "Tap the text box, then Paste"
+    static let maxWidth: CGFloat = 250
+    static let height: CGFloat = 46
+    static let topMargin: CGFloat = 6
+    static let thumbnailSide: CGFloat = 34
+    /// Largest edge, in pixels, the thumbnail is decoded at. Decoding a whole
+    /// screenshot would cost a keyboard extension tens of megabytes.
+    static let thumbnailPixels: CGFloat = 120
+
+    /// Where the chip sits: centred along the top edge. Touches inside it go
+    /// to the chip, not the keys under it.
+    static func frame(totalWidth: CGFloat) -> CGRect {
+        let width = min(maxWidth, max(totalWidth - 32, 0))
+        return CGRect(x: (totalWidth - width) / 2, y: topMargin, width: width, height: height)
+    }
+
+    /// Whether to show the chip. Each copied image is offered once: tapping
+    /// the chip or typing past it puts that clipboard change away for good.
+    static func shouldOffer(
+        hasFullAccess: Bool,
+        hasImages: Bool,
+        changeCount: Int,
+        dismissedChange: Int?
+    ) -> Bool {
+        hasFullAccess && hasImages && changeCount != dismissedChange
+    }
+}
+
 // MARK: - Tool Column
 
 /// What the scrolling column beside the keys holds, top to bottom.
