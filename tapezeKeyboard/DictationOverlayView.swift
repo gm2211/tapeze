@@ -26,7 +26,8 @@ final class DictationOverlayModel: ObservableObject {
 }
 
 /// A slim strip across the top of the keyboard while dictating: discard on
-/// the left, the newest words over a small live waveform, done on the right.
+/// the left, then one centred line with the newest words and a small live
+/// waveform and dot, done on the right.
 /// The keys stay usable underneath; typing one keeps the mic on and the
 /// next words follow what you typed.
 struct DictationOverlayView: View {
@@ -40,6 +41,8 @@ struct DictationOverlayView: View {
     let onOpenApp: () -> Void
 
     static let accent = Color(red: 0.76, green: 0.40, blue: 0.29)
+    /// How many of the newest levels the mini waveform shows.
+    static let waveformBars = 10
 
     var body: some View {
         HStack(spacing: 8) {
@@ -57,7 +60,7 @@ struct DictationOverlayView: View {
                              fill: Self.accent, foreground: .white,
                              diameter: 40, action: onOpenApp)
             } else {
-                VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 10) {
                     Text(captionText)
                         .font(.system(size: 15))
                         .foregroundColor(model.transcript.isEmpty ? .secondary : .primary)
@@ -67,18 +70,22 @@ struct DictationOverlayView: View {
                         .mask(
                             LinearGradient(
                                 stops: [
-                                    .init(color: .black, location: 0),
-                                    .init(color: .black, location: 0.75),
-                                    .init(color: .black.opacity(0.2), location: 1),
+                                    // Fade the left edge only once long words get cut there.
+                                    .init(color: .black.opacity(model.transcript.count > 40 ? 0.2 : 1), location: 0),
+                                    .init(color: .black, location: 0.2),
+                                    .init(color: .black, location: 1),
                                 ],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
-                    DotWaveform(levels: model.levels)
-                        .frame(height: 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        DotWaveform(levels: Array(model.levels.suffix(Self.waveformBars)))
+                            .frame(width: CGFloat(Self.waveformBars) * 6, height: 18)
+                        LiveDot(active: !model.isWaitingForMic)
+                    }
                 }
+                .padding(.horizontal, 8)
                 .allowsHitTesting(false)
                 CircleButton(systemName: "checkmark", label: "done",
                              fill: Self.accent, foreground: .white,
@@ -99,7 +106,33 @@ struct DictationOverlayView: View {
 
     private var captionText: String {
         if model.isWaitingForMic { return "Starting the mic…" }
-        return model.transcript.isEmpty ? "Listening… keep typing whenever" : model.transcript
+        return model.transcript.isEmpty ? "Listening…" : model.transcript
+    }
+}
+
+/// A small accent dot that breathes while the mic is live.
+private struct LiveDot: View {
+    let active: Bool
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(DictationOverlayView.accent)
+            .frame(width: 8, height: 8)
+            .background(
+                Circle()
+                    .fill(DictationOverlayView.accent.opacity(0.3))
+                    .scaleEffect(pulse ? 2.0 : 1.2)
+                    .opacity(pulse ? 0 : 1)
+            )
+            .opacity(active ? 1 : 0.4)
+            .frame(width: 16, height: 16)
+            .onAppear {
+                withAnimation(.easeOut(duration: 1.2).repeatForever(autoreverses: false)) {
+                    pulse = true
+                }
+            }
+            .allowsHitTesting(false)
     }
 }
 
