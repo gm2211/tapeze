@@ -327,7 +327,9 @@ struct KeyboardView: View {
 
     var body: some View {
         GeometryReader { outerGeo in
-            let (g, reach) = canvasLayout(viewSize: outerGeo.size)
+            let canvas = canvasLayout(viewSize: outerGeo.size)
+            let g = canvas.g
+            let reach = canvas.reach
             let totalWidth = g.totalWidth
             let totalHeight = g.totalHeight
             let keyHeight = g.keyHeight
