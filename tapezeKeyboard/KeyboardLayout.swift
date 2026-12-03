@@ -563,6 +563,51 @@ struct SplitSizing: Equatable {
     }
 }
 
+/// How far the split keyboard reaches past the input view, into the strips
+/// of tray iOS leaves beside a landscape keyboard (about 68pt a side on a
+/// wide phone, 16% of the width, otherwise left empty). The halves start at
+/// the tray's edges instead of the input view's, and their keys widen into
+/// the room so it becomes bigger targets rather than a wider middle gap.
+struct TrayReach: Equatable {
+    var left: CGFloat
+    var right: CGFloat
+
+    static let zero = TrayReach(left: 0, right: 0)
+
+    /// Tray rim left showing between the keys and the screen edge, so the
+    /// keyboard still sits inside the tray rather than running off it.
+    static let edgeMargin: CGFloat = 8
+    /// Keys widen into the reach up to this width:height; past it they read
+    /// as slabs, and the rest goes to the gap between the halves.
+    static let maxKeyAspect: CGFloat = 1.3
+
+    var total: CGFloat { left + right }
+
+    /// The reach for strips of `bleed` beside the input view.
+    static func make(bleed: SplitHalfOffsets) -> TrayReach {
+        TrayReach(
+            left: max(bleed.left - edgeMargin, 0).rounded(.down),
+            right: max(bleed.right - edgeMargin, 0).rounded(.down)
+        )
+    }
+
+    /// Bleed still beyond the reach, which a dragged half may move into.
+    func remaining(of bleed: SplitHalfOffsets) -> SplitHalfOffsets {
+        SplitHalfOffsets(left: max(bleed.left - left, 0), right: max(bleed.right - right, 0))
+    }
+
+    /// Split key and rail widths grown into the reach. Each half gains half
+    /// of it, spread over its three keys and its rail, until the keys reach
+    /// `maxKeyAspect`. Keys already wider than that stay as they are.
+    static func grow(_ base: SplitSizing, reach: CGFloat, keyHeight: CGFloat) -> SplitSizing {
+        guard base.isSplit, reach > 0 else { return base }
+        let cap = max(keyHeight * maxKeyAspect, base.keyWidth)
+        let keyWidth = min(base.keyWidth + reach / 8, cap)
+        let grown = keyWidth - base.keyWidth
+        return SplitSizing(isSplit: true, keyWidth: keyWidth, railWidth: base.railWidth + grown)
+    }
+}
+
 /// How far each split half has been dragged in from its outer edge, in
 /// points. Set by holding the globe and dragging a half; saved per screen.
 struct SplitHalfOffsets: Equatable {

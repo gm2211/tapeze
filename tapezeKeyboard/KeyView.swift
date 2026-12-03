@@ -348,7 +348,7 @@ struct LatticeFillerDiamondView: View {
     }
 }
 
-private struct KeySurface: View {
+struct KeySurface: View {
     let role: KeySurfaceRole
     let isActive: Bool
     let theme: KeyboardTheme

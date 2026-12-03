@@ -186,6 +186,9 @@ class KeyboardState: ObservableObject {
     /// (the strips iOS leaves beside a landscape keyboard), measured by the
     /// controller. Split halves may be dragged into it.
     @Published var horizontalBleed: SplitHalfOffsets = .zero
+    /// The split halves are drawn out into those strips (iOS 26), so the
+    /// controller puts touch views over them.
+    @Published var keysReachTrayEdges = false
     /// True while holding the globe has the split halves following the finger.
     @Published var isRepositioningSplit = false
 

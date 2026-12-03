@@ -254,6 +254,18 @@ if let wide = SplitMirrorLayout.make(
 expect("without bleed, saved outward offsets stay at the edge",
        "\(split(width: 1000, offsets: SplitHalfOffsets(left: -50, right: 0))!.offsets)", "\(SplitHalfOffsets(left: 0, right: 0))")
 
+print("split halves reach into the tray beside the input view")
+let reach = TrayReach.make(bleed: SplitHalfOffsets(left: 68, right: 68.5))
+expect("reach leaves an 8pt tray rim", "\(reach)", "\(TrayReach(left: 60, right: 60))")
+expect("no strips, no reach", "\(TrayReach.make(bleed: .zero))", "\(TrayReach.zero)")
+expect("what's left of the strip can still be dragged into", "\(reach.remaining(of: SplitHalfOffsets(left: 68, right: 68)))", "\(SplitHalfOffsets(left: 8, right: 8))")
+let base = SplitSizing(isSplit: true, keyWidth: 65, railWidth: 65)
+// 120pt of reach: each half gets 60pt over 3 keys and the rail, 15pt each.
+expect("keys and rail widen into the reach", "\(TrayReach.grow(base, reach: 120, keyHeight: 64))", "\(SplitSizing(isSplit: true, keyWidth: 80, railWidth: 80))")
+// 1.3 x 56 = 72.8: keys stop there, the rest widens the gap.
+expect("keys stop at 1.3:1", String(format: "%.1f", TrayReach.grow(base, reach: 120, keyHeight: 56).keyWidth), "72.8")
+expect("a single keyboard doesn't grow", "\(TrayReach.grow(SplitSizing(isSplit: false, keyWidth: 65, railWidth: 65), reach: 120, keyHeight: 64))", "\(SplitSizing(isSplit: false, keyWidth: 65, railWidth: 65))")
+
 print("globe out-and-back toggles the split")
 func globeStroke(_ path: [CGPoint]) -> String {
     let engine = makeEngine()
