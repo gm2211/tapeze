@@ -430,6 +430,7 @@ struct KeyboardView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: totalHeight)
             .background(state.theme.keyboardBackground)
+            .modifier(TrayCornerClip())
             .onAppear {
                 if shouldDisableCompact {
                     state.isFullWidth = true
@@ -3359,5 +3360,23 @@ extension ClipboardPaste {
             hasImages: board.hasImages,
             itemCount: board.numberOfItems
         )
+    }
+}
+
+/// Since iOS 26 the system draws the keyboard tray as a rounded panel and
+/// places the input view inside it with a small margin. Square corners on our
+/// opaque background then read as a card slapped on top of the tray. Rounding
+/// them concentric with the tray (its corner radius minus the margin) makes
+/// the keyboard sit in it the way the system keyboard does. Earlier systems
+/// run the keyboard flush to the screen edges, so they keep square corners.
+struct TrayCornerClip: ViewModifier {
+    static let radius: CGFloat = 16
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        } else {
+            content
+        }
     }
 }
