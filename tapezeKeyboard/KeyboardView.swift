@@ -102,7 +102,30 @@ struct KeyboardView: View {
     /// How long the globe must be held to start moving the split halves.
     private let globeRepositionHoldDuration: TimeInterval = 0.5
 
-    private func layoutGeometry(size: CGSize) -> KeyboardGeometry {
+    /// The layout for an input view of `viewSize`. Split on iOS 26, where the
+    /// keyboard sits in a tray that runs to the screen edges, the layout is
+    /// done on a canvas widened into the strips beside the input view, and
+    /// drawn shifted left by `reach.left`; touches are shifted right by it.
+    private func canvasLayout(viewSize: CGSize) -> (g: KeyboardGeometry, reach: TrayReach) {
+        let base = layoutGeometry(size: viewSize)
+        guard #available(iOS 26, *), base.splitMirror != nil else { return (base, .zero) }
+        let bleed = state.horizontalBleed
+        let reach = TrayReach.make(bleed: bleed)
+        guard reach.total > 0 else { return (base, .zero) }
+        let canvas = CGSize(width: max(viewSize.width, 1) + reach.total, height: viewSize.height)
+        let g = layoutGeometry(
+            size: canvas,
+            splitOverride: TrayReach.grow(base.splitSizing, reach: reach.total, keyHeight: base.keyHeight),
+            bleed: reach.remaining(of: bleed)
+        )
+        return (g, reach)
+    }
+
+    private func layoutGeometry(
+        size: CGSize,
+        splitOverride: SplitSizing? = nil,
+        bleed: SplitHalfOffsets? = nil
+    ) -> KeyboardGeometry {
         let totalWidth = max(size.width, 1)
         let totalHeight = max(size.height, 1)
 
@@ -143,7 +166,7 @@ struct KeyboardView: View {
         /// halves fit is judged at that size, not at the stretched one.
         let splitKeyWidth = min(keyHeight * 78.0 / 72.0, maxKeyWidthByWidth)
         // Split mode may narrow keys so a half fits under each thumb.
-        let resolvedSplit = SplitSizing.resolve(
+        let resolvedSplit = splitOverride ?? SplitSizing.resolve(
             mode: state.effectiveSplitMode,
             totalWidth: totalWidth,
             fullKeyWidth: splitKeyWidth,
@@ -201,7 +224,7 @@ struct KeyboardView: View {
             primaryRailOnRight: state.commandBarOnRight,
             mirrorRailOnRight: state.splitRightRailOnRight,
             offsets: state.splitHalfOffsets,
-            bleed: state.horizontalBleed
+            bleed: bleed ?? state.horizontalBleed
         )
         // Split, the halves place themselves (the left half is the primary);
         // one keyboard sits against its rail's edge.
@@ -304,7 +327,7 @@ struct KeyboardView: View {
 
     var body: some View {
         GeometryReader { outerGeo in
-            let g = layoutGeometry(size: outerGeo.size)
+            let (g, reach) = canvasLayout(viewSize: outerGeo.size)
             let totalWidth = g.totalWidth
             let totalHeight = g.totalHeight
             let keyHeight = g.keyHeight
@@ -428,9 +451,10 @@ struct KeyboardView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: totalHeight)
+            .frame(width: totalWidth)
+            .frame(maxHeight: totalHeight)
             .background(state.theme.keyboardBackground)
-            .modifier(TrayCornerClip())
+            .modifier(TrayCornerClip(reachesTrayEdges: reach.total > 0))
             .onAppear {
                 if shouldDisableCompact {
                     state.isFullWidth = true
@@ -445,7 +469,13 @@ struct KeyboardView: View {
             .onChange(of: hitLayout) { newLayout in
                 registerHitLayout(newLayout)
             }
-            .onAppear { isSplitShown = splitMirror != nil }
+            .onAppear {
+                isSplitShown = splitMirror != nil
+                state.keysReachTrayEdges = reach.total > 0
+            }
+            .onChange(of: reach.total > 0) { reaches in
+                state.keysReachTrayEdges = reaches
+            }
             .onChange(of: splitMirror != nil) { shown in
                 isSplitShown = shown
                 // A half that appears starts on the layer the keyboard was
@@ -512,6 +542,9 @@ struct KeyboardView: View {
                     .allowsHitTesting(false)
                 }
             }
+            // Split on iOS 26 the canvas starts in the strip left of the
+            // input view.
+            .offset(x: -reach.left)
             .coordinateSpace(name: "keyboard")
         }
         // Lay out at the height the input view really has, as UIKit measured
@@ -639,9 +672,10 @@ struct KeyboardView: View {
             ? layoutOriginX + mainGridWidth + spacing
             : max(layoutOriginX - spacing - railWidth, 0)
         let railHeight = max(mainGridHeight, 0)
-        let cornerMinX = railOnRight ? layoutOriginX + mainGridWidth : railX
-        let cornerMaxX = railOnRight ? railX + railWidth : layoutOriginX
-        let cornerWidth = max(cornerMaxX - cornerMinX, 0)
+        // Return sits under backspace in the same column, so their edges line
+        // up and both keep the key gap from the grid.
+        let cornerMinX = railX
+        let cornerWidth = railWidth
         let bottomControls = bottomControlMetrics(
             layoutOriginX: layoutOriginX,
             mainGridWidth: mainGridWidth,
@@ -649,8 +683,7 @@ struct KeyboardView: View {
         )
 
         return ZStack(alignment: .topLeading) {
-            Rectangle()
-                .fill(spaceBridgeFill)
+            bridgeKey(role: .space)
                 .frame(width: bottomControls.spaceWidth, height: spaceHeight)
                 .position(
                     x: bottomControls.spaceX + bottomControls.spaceWidth / 2,
@@ -658,8 +691,7 @@ struct KeyboardView: View {
                 )
 
             if bottomControls.hasZeroKey {
-                Rectangle()
-                    .fill(backspaceBridgeFill)
+                bridgeKey(role: .command)
                     .frame(width: bottomControls.zeroWidth, height: spaceHeight)
                     .position(
                         x: bottomControls.zeroX + bottomControls.zeroWidth / 2,
@@ -677,21 +709,13 @@ struct KeyboardView: View {
                     )
             }
 
-            Rectangle()
-                .fill(backspaceBridgeFill)
+            bridgeKey(role: .command)
                 .frame(width: railWidth, height: railHeight)
                 .position(x: railX + railWidth / 2, y: stripHeight + railHeight / 2)
 
-            Rectangle()
-                .fill(backspaceBridgeFill)
+            bridgeKey(role: .command)
                 .frame(width: cornerWidth, height: spaceHeight)
                 .position(x: cornerMinX + cornerWidth / 2, y: spaceTop + spaceHeight / 2)
-                .overlay {
-                    Rectangle()
-                        .stroke(state.theme.keyBorder, lineWidth: state.theme.keyBorderWidth)
-                        .frame(width: cornerWidth, height: spaceHeight)
-                        .position(x: cornerMinX + cornerWidth / 2, y: spaceTop + spaceHeight / 2)
-                }
 
             Image(systemName: "delete.left")
                 .font(.system(size: min(railWidth, rowHeight) * 0.42, weight: .medium))
@@ -803,22 +827,10 @@ struct KeyboardView: View {
         )
     }
 
-    private var backspaceBridgeFill: LinearGradient {
-        LinearGradient(
-            colors: [state.theme.commandGradientTop ?? state.theme.commandBackground,
-                     state.theme.commandGradientBottom ?? state.theme.commandBackground],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    private var spaceBridgeFill: LinearGradient {
-        LinearGradient(
-            colors: [state.theme.spaceGradientTop ?? state.theme.spaceBackground,
-                     state.theme.spaceGradientBottom ?? state.theme.spaceBackground],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+    /// Backspace, return and the space bar drawn as keys like the letters:
+    /// same corner radius, border, highlight and texture.
+    private func bridgeKey(role: KeySurfaceRole) -> some View {
+        KeySurface(role: role, isActive: false, theme: state.theme, cornerRadius: state.keyCornerRadius)
     }
 
     // MARK: - Bridge Hit Testing
@@ -1200,8 +1212,9 @@ struct KeyboardView: View {
             width: sample.surfaceSize.width,
             height: min(state.effectiveKeyboardHeight, sample.surfaceSize.height)
         )
-        let g = layoutGeometry(size: size)
-        let point = sample.local
+        let (g, reach) = canvasLayout(viewSize: size)
+        // Into canvas coordinates, which start `reach.left` left of the view.
+        let point = CGPoint(x: sample.local.x + reach.left, y: sample.local.y)
         // Touches from beside the input view only matter when a split half
         // has been moved out there.
         if phase == .began, point.x < 0 || point.x > g.totalWidth {
@@ -1251,7 +1264,12 @@ struct KeyboardView: View {
         )
         // After handling, so "typed" includes what this touch typed.
         if state.showTouchDebug, phase == .began || phase == .ended {
-            recordTouchDebug(phase: phase, sample: sample, dx: dx, geometry: g)
+            recordTouchDebug(
+                phase: phase,
+                sample: MultiTouchSurface.Sample(local: point, surfaceSize: sample.surfaceSize, radius: sample.radius),
+                dx: dx,
+                geometry: g
+            )
         }
     }
 
@@ -3369,12 +3387,27 @@ extension ClipboardPaste {
 /// them concentric with the tray (its corner radius minus the margin) makes
 /// the keyboard sit in it the way the system keyboard does. Earlier systems
 /// run the keyboard flush to the screen edges, so they keep square corners.
+///
+/// When the split halves reach out to the tray's edges, the bottom corners
+/// sit near the screen's own rounded corners, so they curve more to stay
+/// clear of them, like the tray's.
 struct TrayCornerClip: ViewModifier {
     static let radius: CGFloat = 16
+    /// Bottom corners when the keys run out to the tray's edges.
+    static let screenCornerRadius: CGFloat = 40
+
+    var reachesTrayEdges = false
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            content.clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+            let bottom = reachesTrayEdges ? Self.screenCornerRadius : Self.radius
+            content.clipShape(UnevenRoundedRectangle(
+                topLeadingRadius: Self.radius,
+                bottomLeadingRadius: bottom,
+                bottomTrailingRadius: bottom,
+                topTrailingRadius: Self.radius,
+                style: .continuous
+            ))
         } else {
             content
         }

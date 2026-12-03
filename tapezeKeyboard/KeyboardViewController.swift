@@ -778,10 +778,14 @@ class KeyboardViewController: UIInputViewController {
         // dictation strip is up.
         let source: UIView = mainTouchSurface ?? view
         let rows = source.convert(source.bounds, to: window)
-        // Only over a strip a split half has been dragged into, so nothing
-        // else iOS puts there ever loses its touches.
+        // Only over a strip the keys reach into or a split half has been
+        // dragged into, so nothing else iOS puts there loses its touches.
         let moved = keyboardState.splitHalfOffsets
-        let widths = [moved.left < 0 ? bleed.left : 0, moved.right < 0 ? bleed.right : 0]
+        let reaches = keyboardState.keysReachTrayEdges
+        let widths = [
+            reaches || moved.left < 0 ? bleed.left : 0,
+            reaches || moved.right < 0 ? bleed.right : 0,
+        ]
         let xs = [rows.minX - bleed.left, rows.maxX]
         for (i, surface) in bleedSurfaces.enumerated() {
             guard widths[i] > 0 else {
@@ -799,7 +803,8 @@ class KeyboardViewController: UIInputViewController {
 
     /// Dragging a half into a strip (or back) adds or removes its touch view.
     private func bindSplitOffsets() {
-        offsetsCancellable = keyboardState.$splitHalfOffsetsByScreen
+        offsetsCancellable = keyboardState.$splitHalfOffsetsByScreen.map { _ in () }
+            .merge(with: keyboardState.$keysReachTrayEdges.removeDuplicates().map { _ in () })
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, !self.isLeaving else { return }
