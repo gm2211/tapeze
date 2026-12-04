@@ -266,16 +266,6 @@ expect("keys and rail widen into the reach", "\(TrayReach.grow(base, reach: 120,
 expect("keys stop at 1.3:1", String(format: "%.1f", TrayReach.grow(base, reach: 120, keyHeight: 56).keyWidth), "72.8")
 expect("a single keyboard doesn't grow", "\(TrayReach.grow(SplitSizing(isSplit: false, keyWidth: 65, railWidth: 65), reach: 120, keyHeight: 64))", "\(SplitSizing(isSplit: false, keyWidth: 65, railWidth: 65))")
 
-print("split keys take the middle's width beyond one tool column")
-// Duo landscape: 723pt wide, 69pt rows, 73pt keys. Halves 298pt, gap 127pt.
-let duo = SplitSizing(isSplit: true, keyWidth: 73, railWidth: 73)
-let widened = SplitSizing.wideningIntoMiddle(duo, totalWidth: 723, keyHeight: 69, spacing: 2)
-// Gap 127 - 68 = 59pt spare, 7.375pt per column.
-expect("keys widen until one tool column is left", String(format: "%.1f", widened.keyWidth), "80.4")
-let widenedHalf = widened.keyWidth * 3 + 6 + widened.railWidth
-expect("the middle keeps one tool column", String(format: "%.1f", 723 - widenedHalf * 2), "68.0")
-expect("a middle already at one column stays", "\(SplitSizing.wideningIntoMiddle(duo, totalWidth: 664, keyHeight: 69, spacing: 2))", "\(duo)")
-
 print("globe out-and-back toggles the split")
 func globeStroke(_ path: [CGPoint]) -> String {
     let engine = makeEngine()

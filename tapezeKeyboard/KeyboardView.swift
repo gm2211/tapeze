@@ -166,17 +166,12 @@ struct KeyboardView: View {
         /// halves fit is judged at that size, not at the stretched one.
         let splitKeyWidth = min(keyHeight * 78.0 / 72.0, maxKeyWidthByWidth)
         // Split mode may narrow keys so a half fits under each thumb.
-        var resolvedSplit = splitOverride ?? SplitSizing.resolve(
+        let resolvedSplit = splitOverride ?? SplitSizing.resolve(
             mode: state.effectiveSplitMode,
             totalWidth: totalWidth,
             fullKeyWidth: splitKeyWidth,
             fullRailWidth: railWidth(forKeyWidth: splitKeyWidth, totalWidth: totalWidth, minimum: minimumControlExtent),
             spacing: spacing
-        )
-        // Split, the keys take the middle's width beyond one tool column, so
-        // the width goes to bigger targets rather than more tool tiles.
-        resolvedSplit = SplitSizing.wideningIntoMiddle(
-            resolvedSplit, totalWidth: totalWidth, keyHeight: keyHeight, spacing: spacing
         )
         /// One keyboard gets the tool column on the side away from the
         /// backspace rail; the keys share what is left. A split keyboard
