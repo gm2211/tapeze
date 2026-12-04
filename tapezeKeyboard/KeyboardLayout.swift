@@ -279,6 +279,10 @@ struct KeyboardLayoutData {
         PersistentOverlay(position: GridPosition(row: 0, col: 0), direction: .topLeft, action: .clipboard, displayLabel: "C"),
     ]
 
+    /// Swiping up-left on the top-left key pastes, shown by the "C" badge.
+    static let pasteBadgePosition = GridPosition(row: 0, col: 0)
+    static let pasteBadgeDirection: SwipeDirection = .topLeft
+
     /// ".com" shortcut on h key
     static let dotComPosition = GridPosition(row: 1, col: 0)
 

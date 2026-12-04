@@ -35,6 +35,7 @@ struct KeyboardView: View {
     @State private var activeBridge: ActiveBridge = .none
     @State private var backspacePath: [CGPoint] = []
     @State private var backspaceScrub = BackspaceScrubTracker()
+    @State private var backspaceRepeater = BackspaceRepeater()
     @State private var spaceCursor = SpaceCursorTracker()
     @State private var currentKeySide: CGFloat = 1
     @State private var longPressTask: DispatchWorkItem?
@@ -1028,6 +1029,7 @@ struct KeyboardView: View {
         case .backspace:
             backspacePath = [point]
             backspaceScrub.reset(start: point)
+            backspaceRepeater.start(deleteCharacter: onBackspace, deleteWord: onDeleteWord)
         case .none:
             gestureEngine.touchBegan(at: point)
             resetGestureTrail(at: point)
@@ -1048,6 +1050,11 @@ struct KeyboardView: View {
             trackSpaceCursor(at: point)
         case .backspace:
             backspacePath.append(point)
+            // A finger that slides is scrubbing or swiping, not holding.
+            if let first = backspacePath.first,
+               distance(first, point) > BackspaceRepeater.stillnessRadius {
+                backspaceRepeater.stop()
+            }
             if backspaceScrub.observe(point, keySide: ctx.keySide) {
                 onDeleteWord()
             }
@@ -1104,10 +1111,13 @@ struct KeyboardView: View {
 
         case .backspace:
             backspacePath.append(point)
-            if backspaceScrub.observe(point, keySide: ctx.keySide) {
+            let heldDown = backspaceRepeater.didRepeat
+            backspaceRepeater.reset()
+            if !heldDown, backspaceScrub.observe(point, keySide: ctx.keySide) {
                 onDeleteWord()
             }
-            if !backspaceScrub.deletedWord {
+            // A hold already deleted as it repeated; lifting adds nothing.
+            if !heldDown, !backspaceScrub.deletedWord {
                 switch analyzeBackspacePath(backspacePath, keySide: ctx.keySide) {
                 case .single:
                     onBackspace()
@@ -1194,6 +1204,7 @@ struct KeyboardView: View {
         activeBridge = .none
         backspacePath = []
         backspaceScrub.reset()
+        backspaceRepeater.reset()
         spaceCursor = SpaceCursorTracker()
         state.gestureTrailPoints = []
         setActiveKey(nil)
@@ -1444,10 +1455,28 @@ struct KeyboardView: View {
         if pos == GridPosition(row: 2, col: 0) {
             directions.insert(.bottomRight)
         }
+        if pos == KeyboardLayoutData.pasteBadgePosition, pasteBadgeIsActive(grid: grid, layer: state.currentLayer) {
+            directions.insert(KeyboardLayoutData.pasteBadgeDirection)
+        }
         if state.currentLayer == .letters && state.isURLField && pos == KeyboardLayoutData.dotComPosition {
             directions.insert(.bottom)
         }
         return directions
+    }
+
+    /// The paste badge owns its slot only while nothing else is assigned
+    /// there, on the layer being drawn or typed on.
+    /// On the letter layer the symbol overlay's slot counts too.
+    static func pasteBadgeIsActive(grid: [[KeyConfig]], layer: KeyboardLayer) -> Bool {
+        let pos = KeyboardLayoutData.pasteBadgePosition
+        let direction = KeyboardLayoutData.pasteBadgeDirection
+        func isFree(_ grid: [[KeyConfig]]) -> Bool {
+            guard grid.indices.contains(pos.row), grid[pos.row].indices.contains(pos.col) else { return true }
+            return grid[pos.row][pos.col].swipes[direction] == nil
+        }
+        guard grid.indices.contains(pos.row), grid[pos.row].indices.contains(pos.col) else { return false }
+        if layer == .letters, !isFree(KeyboardLayoutData.activeSymbolOverlayGrid()) { return false }
+        return isFree(grid)
     }
 
     /// Symbol-overlay directions on the letter layer that still type their
@@ -1800,8 +1829,11 @@ struct KeyboardView: View {
                     .position(x: size.width * 0.80, y: size.height * 0.82)
             }
 
-            // Clipboard indicator on key (0,0)
-            if pos.row == 0 && pos.col == 0 {
+            // Clipboard indicator on key (0,0), unless a letter or symbol
+            // was put in that slot: then the slot types it and the badge
+            // would only cover its label.
+            if pos == KeyboardLayoutData.pasteBadgePosition,
+               Self.pasteBadgeIsActive(grid: state.grid(for: layer), layer: layer) {
                 Text("C")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(state.theme.tapColor)
@@ -2406,6 +2438,16 @@ struct KeyboardView: View {
         }
 
         // Check for special overlays first
+        if pos == KeyboardLayoutData.pasteBadgePosition,
+           direction == KeyboardLayoutData.pasteBadgeDirection,
+           Self.pasteBadgeIsActive(grid: grid, layer: state.currentLayer) {
+            // The "C" badge: paste the clipboard. Without this the swipe
+            // fell through to the unassigned-direction fallback and typed "a".
+            if pasteFromClipboard() {
+                state.afterCharacterInserted()
+            }
+            return
+        }
         if pos.row == 2 && pos.col == 0 && direction == .bottomRight {
             // Tab
             onCharacter("\t")
@@ -2981,6 +3023,58 @@ private struct BackspaceScrubTracker {
     }
 }
 
+/// Holding backspace deletes again and again, like the system keyboard:
+/// one character at a time at first, whole words once the hold goes on.
+/// A reference type so the timer outlives the view value that started it.
+final class BackspaceRepeater {
+    /// Hold this long before the first repeat.
+    static let initialDelay: TimeInterval = 0.45
+    static let characterInterval: TimeInterval = 0.09
+    static let wordInterval: TimeInterval = 0.25
+    /// Characters deleted one by one before switching to words.
+    static let charactersBeforeWords = 20
+    /// Points the finger may drift and still count as holding.
+    static let stillnessRadius: CGFloat = 12
+
+    private var timer: Timer?
+    private var repeats = 0
+    /// True once the hold has deleted anything.
+    private(set) var didRepeat = false
+
+    func start(deleteCharacter: @escaping () -> Void, deleteWord: @escaping () -> Void) {
+        reset()
+        schedule(after: Self.initialDelay, deleteCharacter, deleteWord)
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func reset() {
+        stop()
+        repeats = 0
+        didRepeat = false
+    }
+
+    private func schedule(after delay: TimeInterval, _ deleteCharacter: @escaping () -> Void, _ deleteWord: @escaping () -> Void) {
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.didRepeat = true
+            if self.repeats < Self.charactersBeforeWords {
+                deleteCharacter()
+                self.repeats += 1
+                self.schedule(after: Self.characterInterval, deleteCharacter, deleteWord)
+            } else {
+                deleteWord()
+                self.schedule(after: Self.wordInterval, deleteCharacter, deleteWord)
+            }
+        }
+        // Common modes, so it keeps firing while touches are being tracked.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+}
 
 /// What a tap on the tool column asks the controller to do. Paste and emoji
 /// go through `onCharacter` like any other typing.

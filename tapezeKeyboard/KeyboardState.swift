@@ -66,6 +66,9 @@ class KeyboardState: ObservableObject {
     static let commandBarOnRightDefaultsKey = "commandBarOnRight"
     static let showCenterLabelsDefaultsKey = "showCenterLabels"
     static let keyboardHeightDefaultsKey = "keyboardHeight"
+    /// An iPhone held sideways keeps its own height: the portrait one left
+    /// about one line of text visible above the keys.
+    static let phoneLandscapeHeightDefaultsKey = "keyboardHeightPhoneLandscape"
     static let themeDefaultsKey = "keyboardTheme"
     static let splitModeDefaultsKey = "splitKeyboardMode"
     /// Split or single, saved per ScreenConfiguration by the globe toggle.
@@ -127,8 +130,44 @@ class KeyboardState: ObservableObject {
     @Published var keyboardHeight: CGFloat = KeyboardState.defaultKeyboardHeight {
         didSet {
             if persistsSettings {
-                Self.settingsDefaults.set(Double(keyboardHeight), forKey: Self.keyboardHeightDefaultsKey)
+                Self.settingsDefaults.set(Double(keyboardHeight), forKey: heightDefaultsKey)
             }
+        }
+    }
+    /// The screen's short side while an iPhone (not an iPad or an unfolded
+    /// inner display) is sideways; nil otherwise. Landscape then uses its
+    /// own saved height and limits, so resizing there leaves portrait alone.
+    private(set) var phoneLandscapeShortSide: CGFloat? = nil
+
+    private var heightDefaultsKey: String {
+        phoneLandscapeShortSide == nil ? Self.keyboardHeightDefaultsKey : Self.phoneLandscapeHeightDefaultsKey
+    }
+
+    /// Share of a sideways iPhone's height the keyboard starts at, and the
+    /// most it may take. The system keyboard takes about half.
+    static let phoneLandscapeDefaultShare: CGFloat = 0.5
+    static let phoneLandscapeMaximumShare: CGFloat = 0.65
+
+    /// Called by the controller as the screen turns. Switches to the height
+    /// saved for this orientation.
+    func setPhoneLandscape(shortSide: CGFloat?) {
+        let rounded = shortSide.map { $0.rounded() }
+        guard rounded != phoneLandscapeShortSide else { return }
+        phoneLandscapeShortSide = rounded
+        loadKeyboardHeight(isPreview: !persistsSettings)
+    }
+
+    private var defaultHeightForOrientation: CGFloat {
+        guard let side = phoneLandscapeShortSide else { return Self.defaultKeyboardHeight }
+        return min(maxHeight, max(minHeight, (side * Self.phoneLandscapeDefaultShare).rounded()))
+    }
+
+    private func loadKeyboardHeight(isPreview: Bool) {
+        let key = heightDefaultsKey
+        if isPreview || Self.settingsDefaults.object(forKey: key) == nil {
+            keyboardHeight = defaultHeightForOrientation
+        } else {
+            keyboardHeight = min(maxHeight, max(minHeight, CGFloat(Self.settingsDefaults.double(forKey: key))))
         }
     }
     /// Ceiling the current display puts on the keyboard, independent of the
@@ -289,8 +328,11 @@ class KeyboardState: ObservableObject {
     }
 
     // Height constraints
-    let minHeight: CGFloat = 200
-    let maxHeight: CGFloat = 400
+    var minHeight: CGFloat { phoneLandscapeShortSide == nil ? 200 : 180 }
+    var maxHeight: CGFloat {
+        guard let side = phoneLandscapeShortSide else { return 400 }
+        return max(minHeight, (side * Self.phoneLandscapeMaximumShare).rounded(.down))
+    }
     let heightStep: CGFloat = 30
 
     init(isPreview: Bool = false) {
@@ -331,11 +373,7 @@ class KeyboardState: ObservableObject {
 
         selectedThemeID = Self.settingsDefaults.string(forKey: Self.themeDefaultsKey) ?? KeyboardTheme.tapeze.id
 
-        if isPreview || Self.settingsDefaults.object(forKey: Self.keyboardHeightDefaultsKey) == nil {
-            keyboardHeight = Self.defaultKeyboardHeight
-        } else {
-            keyboardHeight = min(maxHeight, max(minHeight, CGFloat(Self.settingsDefaults.double(forKey: Self.keyboardHeightDefaultsKey))))
-        }
+        loadKeyboardHeight(isPreview: isPreview)
     }
 
     /// The height the keyboard is actually drawn at. The user's own height is
@@ -397,11 +435,7 @@ class KeyboardState: ObservableObject {
 
         selectedThemeID = Self.settingsDefaults.string(forKey: Self.themeDefaultsKey) ?? KeyboardTheme.tapeze.id
 
-        if Self.settingsDefaults.object(forKey: Self.keyboardHeightDefaultsKey) == nil {
-            keyboardHeight = Self.defaultKeyboardHeight
-        } else {
-            keyboardHeight = min(maxHeight, max(minHeight, CGFloat(Self.settingsDefaults.double(forKey: Self.keyboardHeightDefaultsKey))))
-        }
+        loadKeyboardHeight(isPreview: !persistsSettings)
     }
 
     func resetLearningPreview() {
