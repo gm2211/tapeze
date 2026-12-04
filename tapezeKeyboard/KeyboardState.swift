@@ -634,12 +634,31 @@ class KeyboardState: ObservableObject {
         showCenterLabels.toggle()
     }
 
+    /// Steps start from the height on screen, not the saved one. On the
+    /// Duo's inner display sideways the keyboard is capped to the lower half
+    /// of the screen; with a saved height above the cap, swiping down only
+    /// lowered the saved value, so nothing moved for several swipes, and
+    /// swiping up could never show a change.
     func increaseHeight() {
-        keyboardHeight = min(maxHeight, keyboardHeight + heightStep)
+        let current = effectiveKeyboardHeight
+        if let cap = displayHeightLimit, current >= cap - 0.5 {
+            showNotice("Tallest that fits below the fold")
+            return
+        }
+        guard current < maxHeight else {
+            showNotice("Tallest keyboard size")
+            return
+        }
+        keyboardHeight = min(maxHeight, displayHeightLimit.map { min($0, current + heightStep) } ?? current + heightStep)
     }
 
     func decreaseHeight() {
-        keyboardHeight = max(minHeight, keyboardHeight - heightStep)
+        let current = effectiveKeyboardHeight
+        guard current > minHeight else {
+            showNotice("Smallest keyboard size")
+            return
+        }
+        keyboardHeight = max(minHeight, current - heightStep)
     }
 
     func toggleFullWidth() {
