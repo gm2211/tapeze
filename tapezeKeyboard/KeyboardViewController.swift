@@ -307,7 +307,10 @@ class KeyboardViewController: UIInputViewController {
         if let failure, typedNothing {
             // Stay in the keyboard and say why, rather than jump to the app
             // without asking. The overlay offers the app as a way out.
-            dictationModel.errorMessage = "Couldn't use the mic here.\n\(failure) (\(InKeyboardDictation.permissionSummary))"
+            // The raw failure stays in the log for debugging; the bar says
+            // it in words.
+            NSLog("Tapeze dictation failed: %@ (%@)", failure, InKeyboardDictation.permissionSummary)
+            dictationModel.errorMessage = DictationText.friendlyFailure(failure)
             dictationModel.isWaitingForMic = false
             return
         }
@@ -978,6 +981,18 @@ class KeyboardViewController: UIInputViewController {
         guard let window = view.window,
               let screen = window.windowScene?.screen else { return }
 
+        // A sideways iPhone gets its own height before anything is measured
+        // against the limits, which change with it.
+        let configuration = ScreenConfiguration.classify(
+            screenSize: screen.bounds.size,
+            bothSizeClassesRegular: traitCollection.horizontalSizeClass == .regular
+                && traitCollection.verticalSizeClass == .regular
+        )
+        let size = screen.bounds.size
+        keyboardState.setPhoneLandscape(
+            shortSide: configuration == .smallLandscape ? min(size.width, size.height) : nil
+        )
+
         let limit = Self.displayHeightLimit(
             screenSize: screen.bounds.size,
             horizontalSizeClass: traitCollection.horizontalSizeClass,
@@ -990,11 +1005,6 @@ class KeyboardViewController: UIInputViewController {
         }
         updateSizeReadout(screen: screen, limit: limit)
 
-        let configuration = ScreenConfiguration.classify(
-            screenSize: screen.bounds.size,
-            bothSizeClassesRegular: traitCollection.horizontalSizeClass == .regular
-                && traitCollection.verticalSizeClass == .regular
-        )
         if keyboardState.screenConfiguration != configuration {
             keyboardState.screenConfiguration = configuration
         }

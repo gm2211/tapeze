@@ -941,15 +941,20 @@ class GestureEngine {
 
     // MARK: - Helper: Vertical excursion detection
 
+    /// True when the stroke went up more than 30pt and then came most of
+    /// the way back down. Rising alone is not enough: the space bar is about
+    /// 85pt tall at larger heights, so a plain swipe up from its bottom edge
+    /// rises past 30pt and still ends inside it. That used to count as "up
+    /// and back" and hid every key label.
     private func hasUpwardExcursion() -> Bool {
-        guard let start = points.first else { return false }
+        guard let start = points.first, let end = points.last else { return false }
         let threshold: CGFloat = 30
-        for point in points {
-            if start.y - point.y > threshold {
-                return true
-            }
-        }
-        return false
+        let peakY = points.map(\.y).min() ?? start.y
+        let rise = start.y - peakY
+        guard rise > threshold else { return false }
+        // The way back must be a real return stroke, not lift-off jitter.
+        let drop = end.y - peakY
+        return drop >= max(20, rise * 0.6)
     }
 
     // MARK: - Helper: Distance

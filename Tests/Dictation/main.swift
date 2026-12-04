@@ -175,5 +175,18 @@ do {
     equal(field.text, "Hi I'll be there around seven", "field matches the edited phrase")
 }
 
+do {
+    // Engine failures are said in words, never as a raw domain and code.
+    let ready = DictationText.friendlyFailure("speech: kLSRErrorDomain 300 Failed to initialize recognizer")
+    check(!ready.contains("kLSR") && !ready.contains("300"), "no raw error code in the bar", ready)
+    check(ready.contains("isn't ready"), "error 300 says recognition isn't ready", ready)
+    check(DictationText.friendlyFailure("speech: kLSRErrorDomain 201 Siri and Dictation are disabled").contains("Dictation is off"),
+          "error 201 says dictation is off")
+    check(DictationText.friendlyFailure("speech: kAFAssistantErrorDomain 1110 No speech detected").contains("Didn't catch"),
+          "no speech says it heard nothing")
+    check(DictationText.friendlyFailure("start failed: NotAllowedError").contains("Tapeze app"),
+          "anything else points to the app")
+}
+
 print("\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

@@ -75,8 +75,8 @@ struct DictationOverlayView: View {
                 Text(error)
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 CircleButton(systemName: "arrow.up.forward.app", label: "dictate in the Tapeze app",
                              fill: Self.accent, foreground: .white,
@@ -159,6 +159,10 @@ struct DictationOverlayView: View {
                 .fill(state.theme.commandBackground)
                 .overlay(Capsule(style: .continuous).stroke(Color.primary.opacity(0.10), lineWidth: 1))
         )
+        // Every theme's bar is dark, so its text, icons and tints must be
+        // the light-on-dark variants even when the phone is in light mode.
+        // With the system's scheme the words were dark grey on dark slate.
+        .environment(\.colorScheme, .dark)
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

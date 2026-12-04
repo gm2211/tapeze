@@ -3,6 +3,30 @@ import Foundation
 /// The text side of dictation, kept free of UIKit and Speech so it can be
 /// tested on its own (scripts/test-dictation.sh).
 enum DictationText {
+    /// A failure from the speech engine, said in words. The engine's own
+    /// text ("speech: kLSRErrorDomain 300 …") meant nothing to anyone and
+    /// was cut off in the bar.
+    static func friendlyFailure(_ raw: String) -> String {
+        let code = raw.split(whereSeparator: { $0 == " " || $0 == ":" })
+            .compactMap { Int($0) }
+            .first
+        let fallback = "Couldn't dictate here. Tap the arrow to dictate in the Tapeze app."
+        if raw.contains("kLSRErrorDomain") {
+            switch code {
+            case 201:
+                return "Dictation is off. Turn it on in Settings › General › Keyboard, or dictate in the app."
+            case 300, 301:
+                return "Speech recognition isn't ready on this iPhone yet. Try again in a moment, or dictate in the app."
+            default:
+                return fallback
+            }
+        }
+        if raw.contains("kAFAssistantErrorDomain"), code == 1110 || code == 203 {
+            return "Didn't catch anything. Tap the mic to try again."
+        }
+        return fallback
+    }
+
     /// The leading text to put before dictation that follows `before`, so it
     /// doesn't run into the previous word.
     static func leadingSpace(after before: String?) -> String {

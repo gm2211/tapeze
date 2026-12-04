@@ -1070,5 +1070,31 @@ do {
     expect("a ring either way round is a circle on every key", rings.joined(separator: "; "), "")
 }
 
+print("space bar swipe up versus up and back")
+do {
+    // An 85pt-tall space bar under the grid, as at keyboard height 324.
+    let bar = CGRect(x: 0, y: 3 * keyHeight, width: 3 * keyWidth, height: 85)
+    func play(_ ys: [CGFloat]) -> String {
+        let engine = makeEngine()
+        engine.updateSpaceBarRegion(bar)
+        engine.touchBegan(at: CGPoint(x: bar.midX, y: ys[0]))
+        for y in ys.dropFirst().dropLast() { engine.touchMoved(to: CGPoint(x: bar.midX, y: y)) }
+        switch engine.touchEnded(at: CGPoint(x: bar.midX, y: ys.last!)) {
+        case .specialSwipe(.spaceSwipeUpAndBack): return "up and back"
+        case .specialSwipe(.spaceSwipeUp): return "up"
+        case .tap: return "tap"
+        default: return "other"
+        }
+    }
+    let bottom = bar.maxY - 4, top = bar.minY + 4
+    let upInside = Array(stride(from: bottom, through: top, by: -4))
+    expect("a swipe from the bar's bottom to its top is a swipe up", play(upInside), "up")
+    let upAndBack = Array(stride(from: bar.midY, through: bar.midY - 60, by: -4))
+        + Array(stride(from: bar.midY - 56, through: bar.midY, by: 4))
+    expect("up out of the bar and back down is up and back", play(upAndBack), "up and back")
+    let shortReturn = upInside + [top + 6]
+    expect("lift-off jitter after a swipe up is not a return", play(shortReturn), "up")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
