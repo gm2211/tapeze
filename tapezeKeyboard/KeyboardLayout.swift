@@ -608,26 +608,6 @@ struct TrayReach: Equatable {
     }
 }
 
-extension SplitSizing {
-    /// The middle of a split keyboard keeps room for one tool column, as
-    /// wide as one of its two tiles was on a landscape Duo (about 62pt),
-    /// with a key gap each side; the halves' keys take any width beyond that.
-    static let middleToolColumnWidth: CGFloat = 64
-    static let middleWidth: CGFloat = middleToolColumnWidth + 4
-
-    /// `sizing` with its keys and rails widened so the gap between two halves
-    /// at `totalWidth` shrinks to `middleWidth`, up to `TrayReach.maxKeyAspect`.
-    static func wideningIntoMiddle(
-        _ sizing: SplitSizing, totalWidth: CGFloat, keyHeight: CGFloat, spacing: CGFloat
-    ) -> SplitSizing {
-        guard sizing.isSplit else { return sizing }
-        let half = sizing.keyWidth * 3 + spacing * 3 + sizing.railWidth
-        let spare = totalWidth - half * 2 - middleWidth
-        guard spare > 0 else { return sizing }
-        return TrayReach.grow(sizing, reach: spare, keyHeight: keyHeight)
-    }
-}
-
 /// How far each split half has been dragged in from its outer edge, in
 /// points. Set by holding the globe and dragging a half; saved per screen.
 struct SplitHalfOffsets: Equatable {
