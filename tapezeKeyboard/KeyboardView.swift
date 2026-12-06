@@ -68,6 +68,9 @@ struct KeyboardView: View {
     /// keyboard's mirror half, so it is read as the same spot on the primary
     /// half. Fixed at touchdown so a swipe keeps its direction and length.
     @State private var splitTouchOffsets: [ObjectIdentifier: CGFloat] = [:]
+    /// The layout each finger landed in, kept until it lifts. A reference so
+    /// touches never re-render the keyboard.
+    @State private var touchFrames = TouchFrameStore()
     /// Whether the logical gesture being typed came down on the split
     /// keyboard's mirror half. Each half has its own layer, so the gesture's
     /// keys are read on the layer of the half it was typed on.
@@ -107,10 +110,12 @@ struct KeyboardView: View {
     /// keyboard sits in a tray that runs to the screen edges, the layout is
     /// done on a canvas widened into the strips beside the input view, and
     /// drawn shifted left by `reach.left`; touches are shifted right by it.
-    private func canvasLayout(viewSize: CGSize) -> (g: KeyboardGeometry, reach: TrayReach) {
-        let base = layoutGeometry(size: viewSize)
+    private func canvasLayout(
+        viewSize: CGSize,
+        bleed: SplitHalfOffsets
+    ) -> (g: KeyboardGeometry, reach: TrayReach) {
+        let base = layoutGeometry(size: viewSize, bleed: bleed)
         guard #available(iOS 26, *), base.splitMirror != nil else { return (base, .zero) }
-        let bleed = state.horizontalBleed
         let reach = TrayReach.make(bleed: bleed)
         guard reach.total > 0 else { return (base, .zero) }
         let canvas = CGSize(width: max(viewSize.width, 1) + reach.total, height: viewSize.height)
@@ -328,7 +333,9 @@ struct KeyboardView: View {
 
     var body: some View {
         GeometryReader { outerGeo in
-            let canvas = canvasLayout(viewSize: outerGeo.size)
+            // Touches are read against the strips the keys were laid out
+            // for here, not a newer reading SwiftUI hasn't drawn yet.
+            let canvas = canvasLayout(viewSize: outerGeo.size, bleed: touchFrames.recordDrawn(state.horizontalBleed))
             let g = canvas.g
             let reach = canvas.reach
             let totalWidth = g.totalWidth
@@ -1221,19 +1228,38 @@ struct KeyboardView: View {
         phase: MultiTouchSurface.Phase,
         sample: MultiTouchSurface.Sample
     ) {
-        let size = CGSize(
-            width: sample.surfaceSize.width,
-            height: min(state.effectiveKeyboardHeight, sample.surfaceSize.height)
-        )
-        let (g, reach) = canvasLayout(viewSize: size)
-        // Into canvas coordinates, which start `reach.left` left of the view.
-        let point = CGPoint(x: sample.local.x + reach.left, y: sample.local.y)
-        // Touches from beside the input view only matter when a split half
-        // has been moved out there.
-        if phase == .began, point.x < 0 || point.x > g.totalWidth {
-            guard let mirror = g.splitMirror,
-                  mirror.isLeftHalf(atX: point.x) != nil else { return }
+        // A finger is read in the layout it landed in until it lifts. The
+        // layout depends on the strips beside the input view, which are
+        // re-measured on every layout pass; read afresh for each sample, a
+        // changed reading slid the canvas under a finger that never moved,
+        // so taps typed swipes (">" from "s") and capitals ("S").
+        let frame: TouchFrameStore.Frame
+        switch phase {
+        case .began:
+            let size = CGSize(
+                width: sample.surfaceSize.width,
+                height: min(state.effectiveKeyboardHeight, sample.surfaceSize.height)
+            )
+            let canvas = canvasLayout(viewSize: size, bleed: touchFrames.drawnBleed ?? state.horizontalBleed)
+            let landed = TouchFrameStore.Frame(geometry: canvas.g, reach: canvas.reach)
+            // Touches from beside the input view only matter when a split
+            // half has been moved out there.
+            let x = sample.local.x + landed.reach.left
+            if x < 0 || x > landed.geometry.totalWidth {
+                guard let mirror = landed.geometry.splitMirror,
+                      mirror.isLeftHalf(atX: x) != nil else { return }
+            }
+            frame = touchFrames.frames.began(touch, in: landed)
+        case .moved:
+            guard let landed = touchFrames.frames.frame(for: touch) else { return }
+            frame = landed
+        case .ended, .cancelled:
+            guard let landed = touchFrames.frames.ended(touch) else { return }
+            frame = landed
         }
+        let g = frame.geometry
+        // Into canvas coordinates, which start `reach.left` left of the view.
+        let point = CGPoint(x: sample.local.x + frame.reach.left, y: sample.local.y)
         if state.isRepositioningSplit {
             if let mirror = g.splitMirror, !state.isEmojiPickerOpen {
                 repositionTouch(touch, phase: phase, x: point.x, mirror: mirror)
@@ -2708,6 +2734,22 @@ private struct TouchDebugOverlay: View {
                 .fixedSize()
             }
         }
+    }
+}
+
+private final class TouchFrameStore {
+    struct Frame {
+        let geometry: KeyboardGeometry
+        let reach: TrayReach
+    }
+
+    var frames = TouchFrames<ObjectIdentifier, Frame>()
+    /// The strips beside the input view as of the keyboard's last layout.
+    private(set) var drawnBleed: SplitHalfOffsets?
+
+    func recordDrawn(_ bleed: SplitHalfOffsets) -> SplitHalfOffsets {
+        drawnBleed = bleed
+        return bleed
     }
 }
 

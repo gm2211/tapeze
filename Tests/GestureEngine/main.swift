@@ -1096,5 +1096,46 @@ do {
     expect("lift-off jitter after a swipe up is not a return", play(shortReturn), "up")
 }
 
+print("a finger is read in the layout it landed in")
+do {
+    // Wide landscape split keyboard: the canvas starts `reach` left of the
+    // input view, so a touch at local x is at x + reach on the canvas. The
+    // strips beside the input view, and so the reach, are re-measured on
+    // every layout pass. A thumb taps the middle of "s" and doesn't move.
+    let s = CGPoint(x: 2.5 * keyWidth, y: 2.5 * keyHeight)
+    func play(_ reaches: [CGFloat], frozen: Bool) -> String {
+        let engine = makeEngine()
+        let local = CGPoint(x: s.x - reaches[0], y: s.y)
+        var frames = TouchFrames<Int, CGFloat>()
+        func point(_ reach: CGFloat, _ phase: Int) -> CGPoint {
+            var used = reach
+            if frozen {
+                switch phase {
+                case 0: used = frames.began(1, in: reach)
+                case 2: used = frames.ended(1) ?? .nan
+                default: used = frames.frame(for: 1) ?? .nan
+                }
+            }
+            return CGPoint(x: local.x + used, y: local.y)
+        }
+        engine.touchBegan(at: point(reaches[0], 0))
+        for reach in reaches.dropFirst().dropLast() { engine.touchMoved(to: point(reach, 1)) }
+        return typed(engine.touchEnded(at: point(reaches.last!, 2)))
+    }
+    // The strips read 0, then 60pt again, while the finger is down.
+    let grew: [CGFloat] = [0, 0, 60, 60, 60]
+    // They read 60pt and drop back to 0 before the lift.
+    let flapped: [CGFloat] = [0, 60, 60, 0, 0]
+    expect("read per sample, a still tap on s typed >", play(grew, frozen: false), ">")
+    expect("read per sample, a flapping reading typed S", play(flapped, frozen: false), "S")
+    expect("read where it landed, the tap types s", play(grew, frozen: true), "s")
+    expect("read where it landed, a flapping reading still types s", play(flapped, frozen: true), "s")
+
+    var frames = TouchFrames<Int, CGFloat>()
+    expect("a lift with no landing is not taken up", "\(frames.ended(7) == nil)", "true")
+    for touch in 0..<25 { frames.began(touch, in: 0) }
+    expect("fingers that never lifted are dropped", "\(frames.frames.count <= TouchFrames<Int, CGFloat>.limit)", "true")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
