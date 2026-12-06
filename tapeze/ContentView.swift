@@ -1067,6 +1067,14 @@ struct ToolColumnSettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $config.showsHideBar) {
+                        Label("Hide keyboard bar", systemImage: "keyboard.chevron.compact.down")
+                    }
+                } footer: {
+                    Text("A short bar at the top of the column. Tap it to put the keyboard away without leaving the text box.")
+                }
+
+                Section {
                     Picker("Spare width", selection: $config.spareWidth) {
                         ForEach(ToolColumnConfig.SpareWidth.allCases) { mode in
                             Text(mode.title).tag(mode)

@@ -421,6 +421,19 @@ do {
     let fixed = broken.normalized()
     expect("normalize drops duplicates and adds missing entries", fixed.slots.map(\.entry.rawValue).joined(separator: ","), "redo,undo,paste,copy,pinnedEmoji,recentEmoji")
     expect("normalize keeps the count in range", "\(fixed.recentCount)", "24")
+
+    // Saved before the hide bar existed: everything else is kept, bar shown.
+    var older = ToolColumnConfig.default
+    older.recentCount = 5
+    older.showsHideBar = false
+    var json = try! JSONSerialization.jsonObject(with: try! JSONEncoder().encode(older)) as! [String: Any]
+    json.removeValue(forKey: "showsHideBar")
+    let loaded = try! JSONDecoder().decode(ToolColumnConfig.self, from: try! JSONSerialization.data(withJSONObject: json))
+    expect("older settings keep their count", "\(loaded.recentCount)", "5")
+    expect("older settings show the hide bar", "\(loaded.showsHideBar)", "true")
+    older.showsHideBar = false
+    let roundTrip = try! JSONDecoder().decode(ToolColumnConfig.self, from: try! JSONEncoder().encode(older))
+    expect("a hidden hide bar stays hidden", "\(roundTrip.showsHideBar)", "false")
 }
 
 print("emoji picker")

@@ -55,6 +55,8 @@ struct KeyboardView: View {
     /// Recent finger heights on the column, for the release speed.
     @State private var toolSamples: [(y: CGFloat, time: TimeInterval)] = []
     @State private var toolDidScroll = false
+    /// Whether the current column touch came down on the hide bar.
+    @State private var toolTouchOnHideBar = false
     @State private var toolSettleToken = 0
     /// Fires when a finger rests on the column, to open its settings.
     @State private var toolHoldTask: DispatchWorkItem?
@@ -392,6 +394,7 @@ struct KeyboardView: View {
                         rowHeight: keyHeight + spacing,
                         gap: spacing,
                         columns: g.toolColumns,
+                        hideBarHeight: toolHideBarHeight,
                         theme: state.theme
                     )
                     .frame(width: toolColumnFrame.width, height: toolColumnFrame.height)
@@ -405,7 +408,7 @@ struct KeyboardView: View {
                             ToolColumnMetrics.maxOffset(
                                 itemCount: ToolColumnLayout.rowCount(itemCount: toolItems.count, columns: g.toolColumns),
                                 rowHeight: keyHeight + spacing,
-                                gap: spacing, height: toolColumnFrame.height
+                                gap: spacing, height: toolColumnFrame.height - toolHideBarHeight
                             )
                         )
                     }
@@ -1913,17 +1916,30 @@ struct KeyboardView: View {
         state.toolColumnConfig.items(recents: state.toolEmoji)
     }
 
+    /// Height of the hide-keyboard bar above the wheel, zero when it is off.
+    private var toolHideBarHeight: CGFloat {
+        state.toolColumnConfig.showsHideBar ? ToolColumnMetrics.hideBarHeight : 0
+    }
+
+    private func isOnToolHideBar(_ point: CGPoint, ctx: GestureLayoutContext) -> Bool {
+        point.y - ctx.toolColumnFrame.minY < toolHideBarHeight
+    }
+
     private func toolMaxOffset(_ ctx: GestureLayoutContext) -> CGFloat {
         ToolColumnMetrics.maxOffset(
             itemCount: ToolColumnLayout.rowCount(itemCount: toolItems.count, columns: ctx.toolColumns),
             rowHeight: ctx.toolRowHeight,
-            gap: spacing, height: ctx.toolColumnFrame.height
+            gap: spacing, height: ctx.toolColumnFrame.height - toolHideBarHeight
         )
     }
 
     private func toolIndex(at point: CGPoint, ctx: GestureLayoutContext) -> Int? {
-        ToolColumnLayout.index(
-            at: CGPoint(x: point.x - ctx.toolColumnFrame.minX, y: point.y - ctx.toolColumnFrame.minY),
+        guard !isOnToolHideBar(point, ctx: ctx) else { return nil }
+        return ToolColumnLayout.index(
+            at: CGPoint(
+                x: point.x - ctx.toolColumnFrame.minX,
+                y: point.y - ctx.toolColumnFrame.minY - toolHideBarHeight
+            ),
             offset: toolWheel.offset, rowHeight: ctx.toolRowHeight,
             width: ctx.toolColumnFrame.width, columns: ctx.toolColumns,
             itemCount: toolItems.count
@@ -1935,6 +1951,8 @@ struct KeyboardView: View {
         toolDragStart = (toolWheel.offset, point.y)
         toolSamples = [(point.y, now)]
         toolDidScroll = false
+        toolTouchOnHideBar = isOnToolHideBar(point, ctx: ctx)
+        toolWheel.hidePressed = toolTouchOnHideBar
         toolWheel.pressedIndex = toolIndex(at: point, ctx: ctx)
         toolHoldTask?.cancel()
         if let open = onOpenToolSettings {
@@ -1943,6 +1961,7 @@ struct KeyboardView: View {
                 guard toolDragStart != nil, !toolDidScroll else { return }
                 toolDragStart = nil
                 toolWheel.pressedIndex = nil
+                toolWheel.hidePressed = false
                 open()
             }
             toolHoldTask = task
@@ -1957,6 +1976,7 @@ struct KeyboardView: View {
             toolDidScroll = true
             toolHoldTask?.cancel()
             toolWheel.pressedIndex = nil
+            toolWheel.hidePressed = false
             toolSettleToken += 1
             withAnimation(.easeOut(duration: 0.15)) { toolWheel.isScrolling = true }
         }
@@ -1973,10 +1993,21 @@ struct KeyboardView: View {
         defer {
             toolDragStart = nil
             toolWheel.pressedIndex = nil
+            toolWheel.hidePressed = false
+            toolTouchOnHideBar = false
             toolSamples = []
         }
         guard toolDragStart != nil else { return }
         let items = toolItems
+
+        if !toolDidScroll, toolTouchOnHideBar {
+            // Only a tap that lifts on the bar hides the keyboard.
+            if isOnToolHideBar(point, ctx: ctx), ctx.toolColumnFrame.contains(point) {
+                state.isEmojiPickerOpen = false
+                onToolAction(.dismiss)
+            }
+            return
+        }
 
         if !toolDidScroll {
             if let index = toolIndex(at: point, ctx: ctx) {
@@ -3122,6 +3153,8 @@ final class BackspaceRepeater {
 /// go through `onCharacter` like any other typing.
 enum ToolColumnAction: Equatable {
     case undo, redo, copy
+    /// Hides the keyboard, as the system keyboard's dismiss key does.
+    case dismiss
 }
 
 /// Extended bridge shape: covers the full keyboard width.
@@ -3319,6 +3352,8 @@ final class ToolWheelModel: ObservableObject {
     @Published var isScrolling = false
     /// Row the finger is on, drawn pressed while it stays a tap.
     @Published var pressedIndex: Int?
+    /// True while a finger rests on the hide bar.
+    @Published var hidePressed = false
 }
 
 /// The scrolling column beside the keys: equal, full-size rows that slide
@@ -3331,13 +3366,46 @@ private struct ToolColumnView: View {
     let gap: CGFloat
     /// Cells side by side in each row: two when the column has room.
     let columns: Int
+    /// The hide-keyboard bar pinned above the wheel, gap included; 0 hides it.
+    var hideBarHeight: CGFloat = 0
     let theme: KeyboardTheme
 
     var body: some View {
+        VStack(spacing: 0) {
+            if hideBarHeight > 0 {
+                hideBar
+                    .frame(height: hideBarHeight)
+            }
+            wheelBody
+        }
+        .background(theme.emptyColumnBackground)
+    }
+
+    /// A short, full-width strip with the system's dismiss-keyboard glyph.
+    /// Quieter than the cells below it, so it doesn't read as another tool.
+    private var hideBar: some View {
+        let pressed = wheel.hidePressed
+        return VStack(spacing: 0) {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(theme.swipeColor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(pressed ? theme.activeKeyBackground : theme.keyBackground.opacity(0.55))
+                )
+                // The cells below sit 3pt in from each side, beside the scroll bar.
+                .padding(.horizontal, 3)
+            Color.clear.frame(height: gap)
+        }
+        .accessibilityLabel("Hide keyboard")
+    }
+
+    private var wheelBody: some View {
         let offset = wheel.offset
         let isScrolling = wheel.isScrolling
         let pressedIndex = wheel.pressedIndex
-        GeometryReader { geo in
+        return GeometryReader { geo in
             let height = geo.size.height
             let width = geo.size.width
             let columnCount = max(columns, 1)
