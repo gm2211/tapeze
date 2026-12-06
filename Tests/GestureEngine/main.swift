@@ -1233,9 +1233,12 @@ func typeModel(_ k: SplitSim, onMirror: Bool) {
 }
 
 let duoConfigs: [(name: String, width: CGFloat, mode: SplitKeyboardMode, bleed: CGFloat)] = [
+    // The iPhone Duo simulator, open sideways: a 951x669pt screen with an
+    // 801pt input view, keys 78x72.
+    ("Duo open sideways 801pt", 801, .always, 0),
+    ("Duo open sideways 801pt, wide-screens split", 801, .wideScreens, 0),
+    ("Duo open sideways 801pt + 68pt strips", 801, .always, 68),
     ("Duo open upright 669pt", 669, .always, 0),
-    ("Duo open sideways 724pt + 68pt strips", 724, .always, 68),
-    ("Duo open sideways 724pt, wide-screens split", 724, .wideScreens, 68),
     ("wide 1000pt + 68pt strips", 1000, .wideScreens, 68),
 ]
 
