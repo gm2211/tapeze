@@ -1425,3 +1425,43 @@ struct EditHistory: Equatable {
         }
     }
 }
+
+/// The keyboard layout each finger is read in, fixed when it lands.
+///
+/// Every touch sample used to be measured against the layout as it stood at
+/// that sample. On a wide landscape screen that layout depends on the strips
+/// iOS leaves beside the input view, which the controller re-measures on
+/// every layout pass. When a keystroke's layout pass read the strips
+/// differently (68pt, then 0, then 68pt again), the canvas slid sideways under
+/// a finger that never moved: a tap on "s" read as a swipe right (">") or a
+/// swipe out and back (a capital "S"). A finger now keeps the layout it
+/// landed in until it lifts.
+struct TouchFrames<Touch: Hashable, Frame> {
+    private(set) var frames: [Touch: Frame] = [:]
+    /// Fingers that never reported a lift (their view went away) are dropped
+    /// past this many, so the table can't grow without bound.
+    static var limit: Int { 10 }
+
+    /// A finger landed: it is read in `frame` until it lifts.
+    @discardableResult
+    mutating func began(_ touch: Touch, in frame: Frame) -> Frame {
+        if frames.count >= Self.limit { frames.removeAll() }
+        frames[touch] = frame
+        return frame
+    }
+
+    /// The frame a finger landed in, or nil for one that was never taken up.
+    func frame(for touch: Touch) -> Frame? {
+        frames[touch]
+    }
+
+    /// The finger lifted or was cancelled: its last sample is read in the
+    /// frame it landed in, which is then forgotten.
+    mutating func ended(_ touch: Touch) -> Frame? {
+        frames.removeValue(forKey: touch)
+    }
+
+    mutating func removeAll() {
+        frames.removeAll()
+    }
+}

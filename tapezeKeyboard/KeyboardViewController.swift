@@ -628,6 +628,7 @@ class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         isLeaving = true
         removeBleedSurfaces()
+        fingersDown.removeAll()
         disappearCount += 1
         if dictationSession != nil || dictationModel.isVisible {
             finishDictation()
@@ -741,6 +742,13 @@ class KeyboardViewController: UIInputViewController {
     /// here and the window from clipping what is drawn there.
     private func updateHorizontalBleed() {
         guard let window = view.window, view.bounds.width > 1 else { return }
+        // Never move the keys or the strip touch views under a finger: wait
+        // for every finger to lift. A strip view removed mid-touch also loses
+        // that finger's lift.
+        guard !hasFingersDown else {
+            bleedUpdateDeferred = true
+            return
+        }
         let frame = view.convert(view.bounds, to: window)
         let windowWidth = window.bounds.width
         func clean(_ v: CGFloat) -> CGFloat { min(max(v, 0), Self.maxBleed).rounded(.down) }
@@ -772,7 +780,7 @@ class KeyboardViewController: UIInputViewController {
                 let surface = MultiTouchSurface.TouchView()
                 surface.reportingSpace = view
                 surface.onTouch = { [weak self] touch, phase, sample in
-                    self?.keyboardState.touchHandler?(touch, phase, sample)
+                    self?.deliverTouch(touch, phase, sample)
                 }
                 return surface
             }
@@ -800,6 +808,39 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// Fingers on the keys now, with when each landed.
+    private var fingersDown: [ObjectIdentifier: CFTimeInterval] = [:]
+    private var bleedUpdateDeferred = false
+    /// A finger whose lift never arrived (its view went away) stops counting
+    /// after this long, so the strips are never frozen for good.
+    private static let fingerDownExpiry: CFTimeInterval = 4
+
+    private var hasFingersDown: Bool {
+        let now = CACurrentMediaTime()
+        fingersDown = fingersDown.filter { now - $0.value < Self.fingerDownExpiry }
+        return !fingersDown.isEmpty
+    }
+
+    private func deliverTouch(
+        _ touch: ObjectIdentifier,
+        _ phase: MultiTouchSurface.Phase,
+        _ sample: MultiTouchSurface.Sample
+    ) {
+        switch phase {
+        case .began: fingersDown[touch] = CACurrentMediaTime()
+        case .moved: break
+        case .ended, .cancelled: fingersDown[touch] = nil
+        }
+        keyboardState.touchHandler?(touch, phase, sample)
+        if bleedUpdateDeferred, !hasFingersDown {
+            bleedUpdateDeferred = false
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isLeaving else { return }
+                self.updateHorizontalBleed()
+            }
+        }
+    }
+
     private func removeBleedSurfaces() {
         bleedSurfaces.forEach { $0.removeFromSuperview() }
     }
@@ -821,7 +862,7 @@ class KeyboardViewController: UIInputViewController {
         mainTouchSurface = surface
         surface.translatesAutoresizingMaskIntoConstraints = false
         surface.onTouch = { [weak self] touch, phase, sample in
-            self?.keyboardState.touchHandler?(touch, phase, sample)
+            self?.deliverTouch(touch, phase, sample)
         }
         view.addSubview(surface)
         // Moves down with the keys while the dictation strip is up, so
