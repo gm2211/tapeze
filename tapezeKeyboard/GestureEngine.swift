@@ -1214,6 +1214,66 @@ struct TouchLanding: Equatable {
     var zone: Zone
     /// Whether it landed on the split keyboard's mirror half.
     var onMirror: Bool
+    /// Size of the contact patch as it landed (`UITouch.majorRadius`), 0
+    /// when unknown.
+    var radius: CGFloat = 0
+}
+
+/// The backspace rail and the return key below it, beside a grid. Both the
+/// keyboard and the tests hit-test edge controls through this one type, so
+/// a layout change to the column can't leave the tests checking a copy.
+struct EdgeControlColumn: Equatable {
+    /// The rail's extent.
+    let railX: CGFloat
+    let railWidth: CGFloat
+    /// The return key's extent: under the rail, out to the grid.
+    let cornerMinX: CGFloat
+    let cornerMaxX: CGFloat
+    /// Top of the rail (the top of the grid).
+    let top: CGFloat
+    /// Bottom of the rail and top of the return key (the bottom of the grid).
+    let gridBottom: CGFloat
+    /// Bottom of the return key (the bottom of the keyboard).
+    let bottom: CGFloat
+
+    /// The column beside the grid at `layoutOriginX`, on its right when
+    /// `railOnRight`.
+    static func make(
+        railOnRight: Bool,
+        layoutOriginX: CGFloat,
+        mainGridWidth: CGFloat,
+        spacing: CGFloat,
+        railWidth: CGFloat,
+        top: CGFloat,
+        gridBottom: CGFloat,
+        bottom: CGFloat
+    ) -> EdgeControlColumn {
+        let railX = railOnRight
+            ? layoutOriginX + mainGridWidth + spacing
+            : max(layoutOriginX - spacing - railWidth, 0)
+        return EdgeControlColumn(
+            railX: railX,
+            railWidth: railWidth,
+            cornerMinX: railOnRight ? layoutOriginX + mainGridWidth : railX,
+            cornerMaxX: railOnRight ? railX + railWidth : layoutOriginX,
+            top: top,
+            gridBottom: gridBottom,
+            bottom: bottom
+        )
+    }
+
+    /// `.backspace` on the rail, `.enter` on the return key, nil elsewhere.
+    func control(at point: CGPoint) -> ActiveBridge? {
+        if point.x >= cornerMinX, point.x <= cornerMaxX,
+           point.y >= gridBottom, point.y <= bottom {
+            return .enter
+        }
+        if point.x >= railX, point.x <= railX + railWidth,
+           point.y >= top, point.y < gridBottom {
+            return .backspace
+        }
+        return nil
+    }
 }
 
 /// What a finger landing means while another is still down.
@@ -1242,6 +1302,33 @@ enum TouchRollover {
         case (.edgeControl, .typing): return .dropEarlier
         default: return .commitEarlier
         }
+    }
+
+    /// A contact patch this big is the base of the thumb or the palm, not a
+    /// thumb tip pressing a key. Thumb tips read about 10 to 30pt.
+    static let palmRadius: CGFloat = 45
+
+    /// An edge contact on a split half that lands this soon after that
+    /// half's thumb lifted off a key is the hand settling, not the thumb:
+    /// the thumb can't reach the rail from a key that fast. Typing the next
+    /// key or backspace one-thumbed takes a quarter of a second or more.
+    static let palmAfterLiftWindow: TimeInterval = 0.2
+
+    /// Whether a split half's backspace or return contact is the hand
+    /// resting on the screen edge rather than a thumb pressing the key.
+    ///
+    /// Since build 94 each split half's rail sits about 8pt from the screen
+    /// edge, right under the hand holding the phone, and since build 98 a
+    /// held backspace repeats. A contact there that the old rule let
+    /// through, the base of the thumb landing just as it lifted off "l" in
+    /// "model", became a held backspace and deleted "l" and "e".
+    /// `sinceTypingLift` is the time since a thumb on the same half lifted
+    /// off a key, nil when unknown or long ago.
+    static func isPalm(isSplit: Bool, landing: TouchLanding, sinceTypingLift: TimeInterval?) -> Bool {
+        guard isSplit, landing.zone == .edgeControl else { return false }
+        if landing.radius >= palmRadius { return true }
+        if let gap = sinceTypingLift, gap >= 0, gap < palmAfterLiftWindow { return true }
+        return false
     }
 }
 
@@ -1275,18 +1362,34 @@ struct TouchSequencer<Touch: Hashable> {
     /// Where the driving finger was last seen.
     private(set) var lastPoint: CGPoint?
     private var landing = TouchLanding(zone: .other, onMirror: false)
+    /// When, and on which half, a thumb last lifted off a key.
+    private var lastTypingLift: (onMirror: Bool, time: TimeInterval)?
 
+    /// `time` is the touch's timestamp and `radius` its contact size now
+    /// (`UITouch.timestamp`, `UITouch.majorRadius`).
     mutating func handle(
         _ touch: Touch,
         phase: Phase,
         at point: CGPoint,
         landing newLanding: @autoclosure () -> TouchLanding,
-        isSplit: Bool
+        isSplit: Bool,
+        time: TimeInterval = 0,
+        radius: CGFloat = 0
     ) -> [Step] {
         switch phase {
         case .began:
             var steps: [Step] = []
             let newLanding = newLanding()
+            // The hand resting on a split half's edge is never a finger: it
+            // neither types nor interrupts the finger that is typing. Its
+            // later moves and lift are ignored with it, as it never becomes
+            // the primary.
+            let sinceLift = lastTypingLift.flatMap {
+                $0.onMirror == newLanding.onMirror ? time - $0.time : nil
+            }
+            if TouchRollover.isPalm(isSplit: isSplit, landing: newLanding, sinceTypingLift: sinceLift) {
+                return []
+            }
             if isActive {
                 switch TouchRollover.decide(isSplit: isSplit, earlier: landing, new: newLanding) {
                 case .ignoreNew:
@@ -1306,12 +1409,21 @@ struct TouchSequencer<Touch: Hashable> {
 
         case .moved:
             guard touch == primary, isActive else { return [] }
+            // A backspace or return contact that spreads to palm size as the
+            // hand settles is dropped before it can delete or repeat.
+            if isSplit, landing.zone == .edgeControl, radius >= TouchRollover.palmRadius {
+                reset()
+                return [.abandon]
+            }
             lastPoint = point
             return [.move(point)]
 
         case .ended:
             guard touch == primary else { return [] }
             let wasActive = isActive
+            if wasActive, landing.zone == .typing {
+                lastTypingLift = (landing.onMirror, time)
+            }
             reset()
             return wasActive ? [.finish(point)] : []
 
