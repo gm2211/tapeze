@@ -594,6 +594,9 @@ class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isLeaving = false
+        bleedChurn.reset()
+        heightChurn.reset()
+        churnLogged.removeAll()
         configureTransparentBackgrounds()
         keyboardState.reloadPersistedAppearanceSettings()
         keyboardState.reloadToolEmoji()
@@ -623,6 +626,8 @@ class KeyboardViewController: UIInputViewController {
         stopSystemGesturesDelayingTouches()
         // The system can resize the input view once more after it appears.
         scheduleHeightCorrectionIfNeeded()
+        // Only once the keys are up and answering: never at launch.
+        inKeyboardDictation.checkSpeechModelSoon()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -759,6 +764,12 @@ class KeyboardViewController: UIInputViewController {
         if keyboardState.horizontalBleed != bleed {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.keyboardState.horizontalBleed != bleed else { return }
+                // A reading that keeps flipping would re-lay out the keys
+                // forever: hold it where it is until the next appearance.
+                guard self.bleedChurn.allowChange(at: CACurrentMediaTime()) else {
+                    self.noteChurnTripped("bleed", self.bleedChurn)
+                    return
+                }
                 self.keyboardState.horizontalBleed = bleed
             }
         }
@@ -841,6 +852,17 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// Guards the two readings that feed layout back into SwiftUI; see
+    /// `ChurnGuard`. Reset on every appearance.
+    private var bleedChurn = ChurnGuard()
+    private var heightChurn = ChurnGuard()
+    private var churnLogged: Set<String> = []
+
+    private func noteChurnTripped(_ name: String, _ guardrail: ChurnGuard) {
+        guard guardrail.isTripped, churnLogged.insert(name).inserted else { return }
+        NSLog("Tapeze: %@ kept changing on every layout pass; holding it until the keyboard reappears", name)
+    }
+
     private func removeBleedSurfaces() {
         bleedSurfaces.forEach { $0.removeFromSuperview() }
     }
@@ -886,6 +908,10 @@ class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             let current = self.keyboardState.measuredHostHeight ?? -1
             if abs(current - height) > 0.5 {
+                guard self.heightChurn.allowChange(at: CACurrentMediaTime()) else {
+                    self.noteChurnTripped("height", self.heightChurn)
+                    return
+                }
                 self.keyboardState.measuredHostHeight = height
             }
         }

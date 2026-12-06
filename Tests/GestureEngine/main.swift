@@ -1137,5 +1137,24 @@ do {
     expect("fingers that never lifted are dropped", "\(frames.frames.count <= TouchFrames<Int, CGFloat>.limit)", "true")
 }
 
+print("a reading that keeps flipping stops re-laying out the keyboard")
+do {
+    var guardrail = ChurnGuard(limit: 4, window: 2)
+    var applied = 0
+    // A bleed reading flips on every layout pass, 50 times a second.
+    for i in 0..<100 where guardrail.allowChange(at: Double(i) * 0.02) { applied += 1 }
+    expect("a flapping reading is applied only a few times", "\(applied)", "4")
+    expect("the guard holds the value once tripped", "\(guardrail.isTripped)", "true")
+    expect("it stays held, even much later", "\(guardrail.allowChange(at: 60))", "false")
+    guardrail.reset()
+    expect("the next appearance starts afresh", "\(guardrail.allowChange(at: 61))", "true")
+
+    var calm = ChurnGuard(limit: 4, window: 2)
+    var calmApplied = 0
+    // Rotating the phone now and then is not churn.
+    for i in 0..<20 where calm.allowChange(at: Double(i) * 1.5) { calmApplied += 1 }
+    expect("occasional changes always go through", "\(calmApplied)", "20")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
