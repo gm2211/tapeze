@@ -1491,3 +1491,45 @@ struct TouchFrames<Touch: Hashable, Frame> {
         frames.removeAll()
     }
 }
+
+/// Stops a measured value that keeps flipping from re-laying out the
+/// keyboard forever.
+///
+/// The controller measures the strips beside the input view (and the height
+/// it was given) on every layout pass and hands changes to SwiftUI, whose
+/// redraw causes another layout pass. When a reading flips back and forth
+/// (the strips were seen reading 68pt, 0, 68pt...), that loop never settles:
+/// the main thread stays busy, the keys stop answering, and iOS gives up on
+/// the keyboard and swaps in its own, with no crash report. Past `limit`
+/// changes inside `window` seconds the value is held where it is until
+/// `reset()` (the keyboard's next appearance).
+struct ChurnGuard {
+    let limit: Int
+    let window: TimeInterval
+    private(set) var changes: [TimeInterval] = []
+    private(set) var isTripped = false
+
+    init(limit: Int = 8, window: TimeInterval = 2) {
+        self.limit = limit
+        self.window = window
+    }
+
+    /// Asks to apply a change at time `now`. False once the value has
+    /// changed too often: leave it as it is.
+    mutating func allowChange(at now: TimeInterval) -> Bool {
+        guard !isTripped else { return false }
+        changes = changes.filter { now - $0 < window }
+        guard changes.count < limit else {
+            isTripped = true
+            changes.removeAll()
+            return false
+        }
+        changes.append(now)
+        return true
+    }
+
+    mutating func reset() {
+        changes.removeAll()
+        isTripped = false
+    }
+}

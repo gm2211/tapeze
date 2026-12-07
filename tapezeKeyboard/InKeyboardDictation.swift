@@ -56,12 +56,29 @@ final class InKeyboardDictation {
         capture.onStarted = { [weak self] in self?.captureStarted() }
         capture.onAudio = { [weak self] data, rms in self?.append(data, rms: rms) }
         capture.onEnded = { [weak self] reason in self?.captureEnded(reason: reason) }
-        if #available(iOS 26.0, *) {
-            Task { @MainActor [weak self] in
-                // Installed now, or downloading for next time.
-                let ready = await SpeechModel.installIfNeeded()
-                self?.analyzerReady = ready
-            }
+    }
+
+    private var speechModelCheckStarted = false
+
+    /// Finds out whether iOS 26's speech model is on the phone, a moment
+    /// after the keyboard is up and off the main thread.
+    ///
+    /// This used to run in `init`, on the main actor, while the keyboard was
+    /// still launching, and asked iOS to download the model when it was
+    /// missing. Those Speech and asset calls talk to system daemons; when
+    /// they were slow (a model update pending, say) the keyboard's launch
+    /// waited on them and iOS swapped in its own keyboard. The app already
+    /// downloads the model when it opens, so the keyboard only checks.
+    func checkSpeechModelSoon() {
+        guard #available(iOS 26.0, *), !speechModelCheckStarted else { return }
+        speechModelCheckStarted = true
+        Task(priority: .utility) { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard self != nil else { return }
+            // SpeechModel is not main-actor code, so its daemon calls run
+            // off the main thread while this waits.
+            let ready = await SpeechModel.isInstalled()
+            self?.analyzerReady = ready
         }
     }
 

@@ -872,28 +872,20 @@ struct KeyboardView: View {
         let keySide = rowHeight
         let mainGridHeight = keySide * CGFloat(gridRows) + spacing * CGFloat(gridRows - 1)
         let gridBottom = stripHeight + mainGridHeight
-        // The rail is beside the grid on its side: the outer edge on one
-        // keyboard, the inner side of a split half.
-        let railX = state.commandBarOnRight
-            ? layoutOriginX + mainGridWidth + spacing
-            : max(layoutOriginX - spacing - backspaceRailWidth, 0)
-        let railEndX = railX + backspaceRailWidth
-        let cornerMinX = state.commandBarOnRight ? layoutOriginX + mainGridWidth : railX
-        let cornerMaxX = state.commandBarOnRight ? railEndX : layoutOriginX
-
-        if point.x >= cornerMinX,
-           point.x <= cornerMaxX,
-           point.y >= gridBottom,
-           point.y <= totalHeight {
-            return .enter
-        }
-
-        // Backspace rail mirrors to the side selected by the globe circle gesture.
-        if point.x >= railX,
-           point.x <= railEndX,
-           point.y >= stripHeight,
-           point.y < gridBottom {
-            return .backspace
+        // The rail is beside the grid on its side, which the globe circle
+        // gesture flips; return sits under it.
+        let edgeColumn = EdgeControlColumn.make(
+            railOnRight: state.commandBarOnRight,
+            layoutOriginX: layoutOriginX,
+            mainGridWidth: mainGridWidth,
+            spacing: spacing,
+            railWidth: backspaceRailWidth,
+            top: stripHeight,
+            gridBottom: gridBottom,
+            bottom: totalHeight
+        )
+        if let control = edgeColumn.control(at: point) {
+            return control
         }
 
         // The unused gutter beside the bottom row is an invisible space target.
@@ -932,6 +924,8 @@ struct KeyboardView: View {
         at point: CGPoint,
         onMirror: Bool,
         isSplit: Bool,
+        time: TimeInterval,
+        radius: CGFloat,
         ctx: GestureLayoutContext
     ) {
         let sequencerPhase: TouchSequencer<ObjectIdentifier>.Phase
@@ -945,8 +939,14 @@ struct KeyboardView: View {
             touch,
             phase: sequencerPhase,
             at: point,
-            landing: TouchLanding(zone: bridge(at: point, ctx: ctx).landingZone, onMirror: onMirror),
-            isSplit: isSplit
+            landing: TouchLanding(
+                zone: bridge(at: point, ctx: ctx).landingZone,
+                onMirror: onMirror,
+                radius: radius
+            ),
+            isSplit: isSplit,
+            time: time,
+            radius: radius
         )
         for step in steps {
             // A step finishing the earlier finger's gesture keeps that
@@ -1289,6 +1289,8 @@ struct KeyboardView: View {
             at: CGPoint(x: point.x + dx, y: point.y),
             onMirror: dx != 0,
             isSplit: g.splitMirror != nil,
+            time: sample.time,
+            radius: sample.radius,
             ctx: GestureLayoutContext(
                 totalWidth: g.totalWidth,
                 totalHeight: g.totalHeight,
@@ -2977,6 +2979,8 @@ struct MultiTouchSurface: UIViewRepresentable {
         /// Size of the contact patch. A thumb tip is small; the base of the
         /// thumb or a palm is several times larger.
         var radius: CGFloat = 0
+        /// When the finger was last seen (`UITouch.timestamp`).
+        var time: TimeInterval = 0
     }
 
     let onTouch: (ObjectIdentifier, Phase, Sample) -> Void
@@ -3032,7 +3036,8 @@ struct MultiTouchSurface: UIViewRepresentable {
                 let sample = Sample(
                     local: touch.location(in: space),
                     surfaceSize: space.bounds.size,
-                    radius: touch.majorRadius
+                    radius: touch.majorRadius,
+                    time: touch.timestamp
                 )
                 onTouch?(ObjectIdentifier(touch), phase, sample)
             }
