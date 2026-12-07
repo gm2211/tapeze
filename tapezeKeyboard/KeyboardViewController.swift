@@ -1245,6 +1245,9 @@ class KeyboardViewController: UIInputViewController {
         case .copy:
             guard let selected = textDocumentProxy.selectedText, !selected.isEmpty else { return }
             UIPasteboard.general.string = selected
+        case .dismiss:
+            dismissKeyboard()
+            return
         }
         scheduleInputContextUpdate()
     }

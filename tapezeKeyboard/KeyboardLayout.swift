@@ -1009,6 +1009,8 @@ struct ToolColumnConfig: Codable, Equatable {
     var pinnedEmoji: [String]
     var recentCount: Int
     var spareWidth: SpareWidth
+    /// A short bar pinned to the top of the column that hides the keyboard.
+    var showsHideBar: Bool = true
 
     static let defaultsKey = "toolColumnConfig"
     /// Opens the app's Left column screen.
@@ -1033,7 +1035,10 @@ struct ToolColumnConfig: Codable, Equatable {
         var pinnedSeen = Set<String>()
         let pinned = pinnedEmoji.filter { !$0.isEmpty && pinnedSeen.insert($0).inserted }
         let count = min(max(recentCount, Self.recentCountRange.lowerBound), Self.recentCountRange.upperBound)
-        return ToolColumnConfig(slots: slots, pinnedEmoji: pinned, recentCount: count, spareWidth: spareWidth)
+        return ToolColumnConfig(
+            slots: slots, pinnedEmoji: pinned, recentCount: count,
+            spareWidth: spareWidth, showsHideBar: showsHideBar
+        )
     }
 
     static func load(from defaults: UserDefaults) -> ToolColumnConfig {
@@ -1073,6 +1078,25 @@ struct ToolColumnConfig: Codable, Equatable {
         }
         items.append(.allEmoji)
         return items
+    }
+}
+
+extension ToolColumnConfig {
+    enum CodingKeys: String, CodingKey {
+        case slots, pinnedEmoji, recentCount, spareWidth, showsHideBar
+    }
+
+    /// Settings saved before a key existed keep everything else and take
+    /// that key's default, instead of falling back to the whole default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            slots: try c.decode([Slot].self, forKey: .slots),
+            pinnedEmoji: try c.decode([String].self, forKey: .pinnedEmoji),
+            recentCount: try c.decode(Int.self, forKey: .recentCount),
+            spareWidth: try c.decode(SpareWidth.self, forKey: .spareWidth),
+            showsHideBar: try c.decodeIfPresent(Bool.self, forKey: .showsHideBar) ?? true
+        )
     }
 }
 
@@ -1135,6 +1159,8 @@ enum ToolColumnLayout {
 /// letter rows and the space bar beside them.
 enum ToolColumnMetrics {
     static let width: CGFloat = 92
+    /// Height of the hide-keyboard bar pinned above the wheel, gap included.
+    static let hideBarHeight: CGFloat = 30
     /// Movement under which a touch on the column is a tap, not a scroll.
     static let tapSlop: CGFloat = 10
     /// How far a flick carries on, in seconds of its release speed.
