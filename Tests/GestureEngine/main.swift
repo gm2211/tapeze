@@ -585,16 +585,33 @@ final class SplitSim {
     var offsets: [Int: CGFloat] = [:]
     var bridge: ActiveBridge = .none
     var text = ""
+    /// The touch clock, in seconds. A finger landing with none down comes a
+    /// typing beat after the last event; anything else a frame after it.
+    var now: TimeInterval = 100
+    var fingersDown: Set<Int> = []
+    static let typingBeat: TimeInterval = 0.3
+    static let frame: TimeInterval = 0.016
+    /// When the current backspace gesture began, for the hold repeat.
+    var backspaceSince: TimeInterval?
+    /// Where the keyboard's own column of backspace and return is, as the
+    /// keyboard hit-tests it.
+    let edgeColumn: EdgeControlColumn
+    let bottomRow: CGFloat = 60
 
-    init(width: CGFloat, railOnRight: Bool, mode splitMode: SplitKeyboardMode) {
-        let size = sizing(splitMode, width: width)
+    /// `bleed` is the strip iOS leaves beside the input view on each side
+    /// (iOS 26 landscape); the halves reach into it as the keyboard does.
+    init(width: CGFloat, railOnRight: Bool, mode splitMode: SplitKeyboardMode, bleed: CGFloat = 0) {
+        let reach = TrayReach.make(bleed: SplitHalfOffsets(left: bleed, right: bleed))
+        let size = TrayReach.grow(sizing(splitMode, width: width), reach: reach.total, keyHeight: keyHeight)
+        // The canvas runs into the strips; x = 0 is the reach's left edge.
+        let canvasWidth = width + (size.isSplit ? reach.total : 0)
         self.railOnRight = railOnRight
         kw = size.keyWidth
         rail = size.railWidth
         gridWidth = size.keyWidth * 3 + 4
         gridHeight = keyHeight * 3 + 4
         let mirror = SplitMirrorLayout.make(
-            enabled: size.isSplit, totalWidth: width, keyWidth: size.keyWidth, spacing: 2,
+            enabled: size.isSplit, totalWidth: canvasWidth, keyWidth: size.keyWidth, spacing: 2,
             mainGridWidth: size.keyWidth * 3 + 4, railWidth: size.railWidth,
             primaryRailOnRight: railOnRight, mirrorRailOnRight: railOnRight
         )
@@ -602,6 +619,11 @@ final class SplitSim {
         let gridX = mirror?.primaryGridX ?? (railOnRight ? width - gridWidth - 2 - rail : rail + 2)
         primaryGridX = gridX
         primaryRailX = railOnRight ? gridX + gridWidth + 2 : gridX - 2 - rail
+        edgeColumn = EdgeControlColumn.make(
+            railOnRight: railOnRight, layoutOriginX: gridX, mainGridWidth: size.keyWidth * 3 + 4,
+            spacing: 2, railWidth: size.railWidth, top: 0, gridBottom: keyHeight * 3 + 4,
+            bottom: keyHeight * 3 + 4 + bottomRow
+        )
         var regions: [GridPosition: CGRect] = [:]
         for row in 0..<3 {
             for col in 0..<3 {
@@ -641,33 +663,60 @@ final class SplitSim {
         CGPoint(x: (onMirror ? mirror!.railX : primaryRailX) + rail / 2, y: gridHeight * 0.6)
     }
 
-    /// Mirrors KeyboardView.bridgeAt for the parts this keyboard has.
+    /// A spot on the return key of the given half.
+    func returnPoint(onMirror: Bool) -> CGPoint {
+        CGPoint(x: (onMirror ? mirror!.railX : primaryRailX) + rail / 2, y: gridHeight + bottomRow / 2)
+    }
+
+    /// KeyboardView.bridgeAt for the parts this keyboard has: the edge
+    /// column through the keyboard's own hit test, then the space bar.
     private func classify(_ p: CGPoint) -> ActiveBridge {
-        if p.x >= primaryRailX, p.x <= primaryRailX + rail {
-            return p.y < gridHeight ? .backspace : .enter
-        }
+        if let control = edgeColumn.control(at: p) { return control }
         if p.x >= primaryGridX, p.x <= primaryGridX + gridWidth, p.y >= gridHeight { return .space }
         return .none
     }
 
-    func touch(_ id: Int, _ phase: TouchSequencer<Int>.Phase, _ raw: CGPoint) {
+    /// Backspace's hold repeat (KeyboardView.BackspaceRepeater): one delete
+    /// at 0.45s, then one every 0.09s.
+    private func repeatedDeletes(heldFor held: TimeInterval) -> Int {
+        held < 0.45 ? 0 : 1 + Int(((held - 0.45) / 0.09).rounded(.down))
+    }
+
+    private func deleteLast(_ count: Int) {
+        for _ in 0..<count where !text.isEmpty { text.removeLast() }
+    }
+
+    func wait(_ seconds: TimeInterval) { now += seconds }
+
+    /// `after` overrides the default time since the previous event.
+    func touch(
+        _ id: Int, _ phase: TouchSequencer<Int>.Phase, _ raw: CGPoint,
+        radius: CGFloat = 12, after: TimeInterval? = nil
+    ) {
+        now += after ?? (phase == .began && fingersDown.isEmpty ? Self.typingBeat : Self.frame)
         let dx: CGFloat
         switch phase {
         case .began:
             dx = mirror?.offset(forX: raw.x) ?? 0
             offsets[id] = dx
+            fingersDown.insert(id)
         case .moved:
             dx = offsets[id] ?? 0
         case .ended, .cancelled:
             dx = offsets.removeValue(forKey: id) ?? 0
+            fingersDown.remove(id)
         }
         let point = CGPoint(x: raw.x + dx, y: raw.y)
-        let landing = TouchLanding(zone: classify(point).landingZone, onMirror: dx != 0)
-        let steps = sequencer.handle(id, phase: phase, at: point, landing: landing, isSplit: mirror != nil)
+        let landing = TouchLanding(zone: classify(point).landingZone, onMirror: dx != 0, radius: radius)
+        let steps = sequencer.handle(
+            id, phase: phase, at: point, landing: landing, isSplit: mirror != nil,
+            time: now, radius: radius
+        )
         for step in steps {
             switch step {
             case .begin(let p):
                 bridge = classify(p)
+                backspaceSince = bridge == .backspace ? now : nil
                 if bridge == .none {
                     engine.touchBegan(at: p)
                     engine.touchMoved(to: p)
@@ -687,7 +736,9 @@ final class SplitSim {
                         text += typed(result)
                     }
                 case .backspace:
-                    if !text.isEmpty { text.removeLast() }
+                    // A hold already deleted as it repeated; lifting adds nothing.
+                    let repeats = repeatedDeletes(heldFor: now - (backspaceSince ?? now))
+                    deleteLast(repeats > 0 ? repeats : 1)
                 case .enter:
                     text += "\n"
                 case .space:
@@ -697,14 +748,21 @@ final class SplitSim {
                 }
                 bridge = .none
             case .abandon:
+                if bridge == .backspace {
+                    deleteLast(repeatedDeletes(heldFor: now - (backspaceSince ?? now)))
+                }
                 engine.touchCancelled()
                 bridge = .none
             }
         }
     }
 
-    func down(_ id: Int, _ p: CGPoint) { touch(id, .began, p) }
-    func up(_ id: Int, _ p: CGPoint) { touch(id, .ended, p) }
+    func down(_ id: Int, _ p: CGPoint, radius: CGFloat = 12, after: TimeInterval? = nil) {
+        touch(id, .began, p, radius: radius, after: after)
+    }
+    func up(_ id: Int, _ p: CGPoint, radius: CGFloat = 12, after: TimeInterval? = nil) {
+        touch(id, .ended, p, radius: radius, after: after)
+    }
 
     func tap(_ id: Int, _ key: GridPosition, onMirror: Bool) {
         let c = keyCentre(key, onMirror: onMirror)
@@ -1154,6 +1212,222 @@ do {
     // Rotating the phone now and then is not churn.
     for i in 0..<20 where calm.allowChange(at: Double(i) * 1.5) { calmApplied += 1 }
     expect("occasional changes always go through", "\(calmApplied)", "20")
+}
+
+print("\nSplit keyboard: the hand resting on a half's edge deletes nothing (\"model\")")
+
+// Typing "model" on the Duo's open screen, right half, gave "mod": the base
+// of the thumb came down on that half's backspace, which since build 94
+// sits about 8pt from the screen edge, as the thumb lifted off "l". Since
+// build 98 a held backspace repeats, so the resting contact deleted "l" and
+// then "e". These run through the keyboard's own edge-column hit test.
+
+let rKey = GridPosition(row: 1, col: 2)
+
+func degrees(_ direction: SwipeDirection) -> Double {
+    switch direction {
+    case .right: return 0
+    case .topRight: return 45
+    case .top: return 90
+    case .topLeft: return 135
+    case .left: return 180
+    case .bottomLeft: return 225
+    case .bottom: return 270
+    case .bottomRight: return 315
+    }
+}
+
+/// m (r, left), o, d (o, down), e: one thumb on one half.
+func typeMode(_ k: SplitSim, onMirror: Bool) {
+    k.swipe(1, rKey, degrees: 180, length: k.half, onMirror: onMirror)
+    k.tap(2, oKey, onMirror: onMirror)
+    k.swipe(3, oKey, degrees: 270, length: k.half, onMirror: onMirror)
+    k.tap(4, eKey, onMirror: onMirror)
+}
+
+/// "mode", then l (n, down).
+func typeModel(_ k: SplitSim, onMirror: Bool) {
+    typeMode(k, onMirror: onMirror)
+    k.swipe(5, nKey, degrees: 270, length: k.half, onMirror: onMirror)
+}
+
+let duoConfigs: [(name: String, width: CGFloat, mode: SplitKeyboardMode, bleed: CGFloat)] = [
+    // The iPhone Duo simulator, open sideways: a 951x669pt screen with an
+    // 801pt input view, keys 78x72.
+    ("Duo open sideways 801pt", 801, .always, 0),
+    ("Duo open sideways 801pt, wide-screens split", 801, .wideScreens, 0),
+    ("Duo open sideways 801pt + 68pt strips", 801, .always, 68),
+    ("Duo open upright 669pt", 669, .always, 0),
+    ("wide 1000pt + 68pt strips", 1000, .wideScreens, 68),
+]
+
+for config in duoConfigs {
+    for railOnRight in [true, false] {
+        for onMirror in [true, false] {
+            let side = onMirror ? "right" : "left"
+            let name = "\(config.name), rails \(railOnRight ? "right" : "left"), \(side) half"
+            func sim() -> SplitSim {
+                SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode, bleed: config.bleed)
+            }
+            guard sim().mirror != nil else {
+                expect("\(name): splits", "single", "split")
+                continue
+            }
+
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                expect("\(name): \"model\"", k.text, "model")
+            }
+
+            // The reported bug: the thumb's base lands on backspace 30ms after
+            // "l" lifts and rests there.
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let palm = k.railPoint(onMirror: onMirror)
+                k.down(9, palm, radius: 20, after: 0.03)
+                k.touch(9, .moved, palm, radius: 20, after: 0.3)
+                k.up(9, palm, radius: 20, after: 0.3)
+                expect("\(name): palm resting on backspace as \"l\" lifts", k.text, "model")
+            }
+
+            // It lands during the "l" stroke and stays after the lift.
+            do {
+                let k = sim()
+                typeMode(k, onMirror: onMirror)
+                let n = k.keyCentre(nKey, onMirror: onMirror)
+                let palm = k.railPoint(onMirror: onMirror)
+                let stroke = k.path(from: n, degrees: 270, length: k.half)
+                k.down(10, n)
+                k.touch(10, .moved, stroke[0])
+                k.down(11, palm, radius: 20)
+                for p in stroke.dropFirst() { k.touch(10, .moved, p) }
+                k.up(10, stroke.last!)
+                k.up(11, palm, radius: 20, after: 0.6)
+                expect("\(name): palm down through \"l\" and after", k.text, "model")
+            }
+
+            // On the return key instead.
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let palm = k.returnPoint(onMirror: onMirror)
+                k.down(9, palm, radius: 20, after: 0.05)
+                k.up(9, palm, radius: 20, after: 0.6)
+                expect("\(name): palm on return as \"l\" lifts", k.text, "model")
+            }
+
+            // Late, but palm-sized.
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let palm = k.railPoint(onMirror: onMirror)
+                k.down(9, palm, radius: 60, after: 0.5)
+                k.up(9, palm, radius: 60, after: 0.7)
+                expect("\(name): a palm-sized contact on backspace", k.text, "model")
+            }
+
+            // Late and small as it lands, spreading as the hand settles.
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let palm = k.railPoint(onMirror: onMirror)
+                k.down(9, palm, radius: 25, after: 0.4)
+                k.touch(9, .moved, palm, radius: 60, after: 0.1)
+                k.up(9, palm, radius: 60, after: 0.6)
+                expect("\(name): a contact spreading to palm size", k.text, "model")
+            }
+
+            // The thumb's own backspace, return and hold still work.
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let rail = k.railPoint(onMirror: onMirror)
+                k.down(9, rail, radius: 15, after: 0.3)
+                k.up(9, rail, radius: 15, after: 0.1)
+                expect("\(name): backspace tapped after \"l\"", k.text, "mode")
+            }
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let rail = k.railPoint(onMirror: onMirror)
+                k.down(9, rail, radius: 15, after: 0.3)
+                k.up(9, rail, radius: 15, after: 0.6)
+                expect("\(name): backspace held 0.6s repeats", k.text, "mod")
+            }
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let corner = k.returnPoint(onMirror: onMirror)
+                k.down(9, corner, radius: 15, after: 0.3)
+                k.up(9, corner, radius: 15, after: 0.1)
+                expect("\(name): return tapped after \"l\"", k.text, "model\n")
+            }
+
+            // The other thumb's backspace right after "l" is two thumbs.
+            do {
+                let k = sim()
+                typeModel(k, onMirror: onMirror)
+                let otherRail = k.railPoint(onMirror: !onMirror)
+                k.down(9, otherRail, radius: 15, after: 0.05)
+                k.up(9, otherRail, radius: 15, after: 0.1)
+                expect("\(name): the other half's backspace right after \"l\"", k.text, "mode")
+            }
+
+            // Sweep: every letter tap and labeled swipe on this half, then the
+            // hand landing on the rail (top, middle, bottom) or return, 0 to
+            // 150ms after the lift, resting briefly or long.
+            var strokes: [(label: String, key: GridPosition, direction: SwipeDirection?)] = []
+            for row in 0..<3 {
+                for col in 0..<3 {
+                    let key = GridPosition(row: row, col: col)
+                    let keyConfig = KeyboardLayoutData.letterGrid[row][col]
+                    strokes.append((keyConfig.tap, key, nil))
+                    for (direction, char) in keyConfig.swipes.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+                        strokes.append((char, key, direction))
+                    }
+                }
+            }
+            var misses: [String] = []
+            var cases = 0
+            for stroke in strokes {
+                func type(_ k: SplitSim) {
+                    if let direction = stroke.direction {
+                        k.swipe(1, stroke.key, degrees: degrees(direction), length: k.half, onMirror: onMirror)
+                    } else {
+                        k.tap(1, stroke.key, onMirror: onMirror)
+                    }
+                }
+                let solo = sim()
+                type(solo)
+                if solo.text.isEmpty { misses.append("\(stroke.label) alone typed nothing") }
+                let probe = sim()
+                let railX = probe.railPoint(onMirror: onMirror).x
+                let spots = [
+                    CGPoint(x: railX, y: 6),
+                    probe.railPoint(onMirror: onMirror),
+                    CGPoint(x: railX, y: probe.gridHeight - 6),
+                    probe.returnPoint(onMirror: onMirror),
+                ]
+                for delay in [0.0, 0.05, 0.15] {
+                    for spot in spots {
+                        for rest in [0.1, 0.6] {
+                            cases += 1
+                            let k = sim()
+                            type(k)
+                            k.down(9, spot, radius: 20, after: delay)
+                            k.up(9, spot, radius: 20, after: rest)
+                            if k.text != solo.text {
+                                misses.append("\(stroke.label) + hand at (\(Int(spot.x)),\(Int(spot.y))) \(Int(delay * 1000))ms after, \(rest)s: \"\(k.text)\"")
+                            }
+                        }
+                    }
+                }
+            }
+            expect("\(name): \(strokes.count) letters x \(cases / strokes.count) resting-hand contacts", misses.prefix(5).joined(separator: "; "), "")
+        }
+    }
 }
 
 print("\n\(passes) passed, \(failures) failed")
