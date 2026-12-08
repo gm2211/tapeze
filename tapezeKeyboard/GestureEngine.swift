@@ -366,11 +366,25 @@ class GestureEngine {
     /// read as a globe or resize gesture even though a tap there types the
     /// letter. The diamond takes it only when the touch is well inside the
     /// diamond's shape, or in the gap where no letter key is.
+    ///
+    /// "Well inside" was the inner 75% of the hit square's diamond, about a
+    /// third of the diamond drawn on screen, so most swipes down from the
+    /// globe that started on the visible globe went to the letter under it:
+    /// four tries typed "Ldld" (n and o swiped down). The diamond now owns
+    /// every stroke that starts on its drawn shape.
     private func ownsStroke(start: CGPoint, diamond: CGRect) -> Bool {
-        guard !diamond.isEmpty, diamond.contains(start) else { return false }
-        if isPointDeepInsideDiamond(start, rect: diamond) { return true }
+        guard !diamond.isEmpty else { return false }
+        let normalizedX = abs(start.x - diamond.midX) / (diamond.width / 2)
+        let normalizedY = abs(start.y - diamond.midY) / (diamond.height / 2)
+        if normalizedX + normalizedY <= Self.drawnDiamondReach { return true }
+        guard diamond.contains(start) else { return false }
         return !keyRegions.contains { isMainGridPosition($0.key) && $0.value.contains(start) }
     }
+
+    /// The diamond drawn on screen, in half-sides of its hit square: the hit
+    /// square is 0.44 of a key and the drawn diamond reaches about 0.28 of a
+    /// key from its centre.
+    static let drawnDiamondReach: CGFloat = 1.25
 
     private func analyzeKeyboardChordGesture() -> GestureResult.SpecialSwipe? {
         guard points.count >= 2,

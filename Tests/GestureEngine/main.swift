@@ -309,6 +309,13 @@ expect("a long swipe up from the bottom diamond grows the keyboard", special(dia
 // The hit square's corner lies on the top-left key, outside the diamond.
 expect("a swipe up from the square's corner is the letter key's", special(diamondStroke(from: CGPoint(x: -17, y: -17), dy: -45)), "<not special>")
 expect("same for the bottom diamond", special(diamondStroke(from: CGPoint(x: -17, y: -17), dy: -45, resize: true)), "<not special>")
+// Build 105: four swipes down from the drawn globe typed "Ldld". The drawn
+// diamond reaches about 25pt from its centre on this 40pt hit square; only
+// the inner 15pt used to count, and everything else went to the letters.
+expect("a swipe down from the globe off its exact centre shrinks the keyboard", special(diamondStroke(from: CGPoint(x: 8, y: 8), dy: 45)), "globeSwipeDown")
+expect("so does one from near the globe's lower-left edge", special(diamondStroke(from: CGPoint(x: -12, y: 10), dy: 45)), "globeSwipeDown")
+expect("and from the globe's drawn tip, past the hit square", special(diamondStroke(from: CGPoint(x: 0, y: 24), dy: 45)), "globeSwipeDown")
+expect("a swipe from just off the drawn globe is still the letter's", special(diamondStroke(from: CGPoint(x: 15, y: 15), dy: 45)), "<not special>")
 
 print("holding a letter offers its accents")
 expect("e hold: number first, then accents", HoldPicker.choicesForHeldKey(letter: "e", number: "8").joined(), "8éèêëēėę")
