@@ -2067,6 +2067,20 @@ struct KeyboardView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             withAnimation(.easeOut(duration: 0.2)) { state.showNotice(message) }
             return false
+        case .image:
+            // Nothing went wrong: the image is one Paste away. Point there,
+            // and on a second tap hand over to the Apple keyboard.
+            var canHandOff = false
+            if #available(iOS 27, *) { canHandOff = onNextKeyboard != nil }
+            if ClipboardPaste.shouldHandOff(currentNotice: state.notice, canHandOff: canHandOff) {
+                onNextKeyboard?()
+                return false
+            }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.easeOut(duration: 0.2)) {
+                state.showNotice(ClipboardPaste.imageTip(canHandOff: canHandOff), for: 6)
+            }
+            return false
         }
     }
 

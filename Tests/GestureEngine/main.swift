@@ -621,7 +621,11 @@ do {
     }
     expect("text is typed", r(s: "hi", n: 1), "\(ClipboardPaste.text("hi"))")
     expect("a copied link is typed as its address", r(u: URL(string: "https://a.b/c"), n: 1), "\(ClipboardPaste.text("https://a.b/c"))")
-    expect("an image explains the system Paste", r(img: true, n: 1), "\(ClipboardPaste.notice(ClipboardPaste.imageNotice))")
+    expect("an image shows the paste tip", r(img: true, n: 1), "\(ClipboardPaste.image)")
+    expect("the image tip offers the hand-off only where it exists", ClipboardPaste.imageTip(canHandOff: false), ClipboardPaste.imageNotice)
+    expect("a second tap on the hand-off tip switches keyboards", "\(ClipboardPaste.shouldHandOff(currentNotice: ClipboardPaste.imageHandOffNotice, canHandOff: true))", "true")
+    expect("a first tap never switches keyboards", "\(ClipboardPaste.shouldHandOff(currentNotice: nil, canHandOff: true))", "false")
+    expect("no hand-off before iOS 27", "\(ClipboardPaste.shouldHandOff(currentNotice: ClipboardPaste.imageHandOffNotice, canHandOff: false))", "false")
     expect("an image with a caption types the caption", r(s: "cap", img: true, n: 1), "\(ClipboardPaste.text("cap"))")
     expect("an empty clipboard says so", r(), "\(ClipboardPaste.notice(ClipboardPaste.emptyNotice))")
     expect("other content explains the system Paste", r(n: 1), "\(ClipboardPaste.notice(ClipboardPaste.otherNotice))")
