@@ -1295,14 +1295,33 @@ enum TouchRollover {
     /// the base of the thumb or the palm coming down as the thumb stretches
     /// for the far column: right thumb reaching "a" on the right half, say.
     /// Read as a rollover it deleted the letter just typed, and the next one.
-    static func decide(isSplit: Bool, earlier: TouchLanding, new: TouchLanding) -> Decision {
+    ///
+    /// The other way round, a contact already on the edge when a key is
+    /// touched, depends on whether it has moved. A still one is the hand
+    /// resting there, and the thumb typing takes over. One that has
+    /// travelled `swipingTravel` is the thumb swiping backspace, and the key
+    /// contact is the base of that thumb dragging over the next key (the
+    /// grid's outer column sits right against the rail). Following it typed
+    /// what the base of the thumb drew there: a swipe left on backspace came
+    /// out as ">" and "S" from "s" instead of deleting words.
+    static func decide(
+        isSplit: Bool,
+        earlier: TouchLanding,
+        new: TouchLanding,
+        earlierTravel: CGFloat = 0
+    ) -> Decision {
         guard isSplit, earlier.onMirror == new.onMirror else { return .commitEarlier }
         switch (earlier.zone, new.zone) {
         case (.typing, .edgeControl): return .ignoreNew
-        case (.edgeControl, .typing): return .dropEarlier
+        case (.edgeControl, .typing):
+            return earlierTravel >= swipingTravel ? .ignoreNew : .dropEarlier
         default: return .commitEarlier
         }
     }
+
+    /// An edge contact that has moved this far is a thumb swiping backspace
+    /// or return, not a hand resting on it.
+    static let swipingTravel: CGFloat = 12
 
     /// A contact patch this big is the base of the thumb or the palm, not a
     /// thumb tip pressing a key. Thumb tips read about 10 to 30pt.
@@ -1361,6 +1380,9 @@ struct TouchSequencer<Touch: Hashable> {
     private(set) var isActive = false
     /// Where the driving finger was last seen.
     private(set) var lastPoint: CGPoint?
+    /// The furthest the driving finger has been from where it landed.
+    private var travel: CGFloat = 0
+    private var startPoint: CGPoint?
     private var landing = TouchLanding(zone: .other, onMirror: false)
     /// When, and on which half, a thumb last lifted off a key.
     private var lastTypingLift: (onMirror: Bool, time: TimeInterval)?
@@ -1391,7 +1413,9 @@ struct TouchSequencer<Touch: Hashable> {
                 return []
             }
             if isActive {
-                switch TouchRollover.decide(isSplit: isSplit, earlier: landing, new: newLanding) {
+                switch TouchRollover.decide(
+                    isSplit: isSplit, earlier: landing, new: newLanding, earlierTravel: travel
+                ) {
                 case .ignoreNew:
                     return []
                 case .dropEarlier:
@@ -1404,6 +1428,8 @@ struct TouchSequencer<Touch: Hashable> {
             isActive = true
             landing = newLanding
             lastPoint = point
+            startPoint = point
+            travel = 0
             steps.append(.begin(point))
             return steps
 
@@ -1416,6 +1442,9 @@ struct TouchSequencer<Touch: Hashable> {
                 return [.abandon]
             }
             lastPoint = point
+            if let start = startPoint {
+                travel = max(travel, hypot(point.x - start.x, point.y - start.y))
+            }
             return [.move(point)]
 
         case .ended:
@@ -1439,5 +1468,7 @@ struct TouchSequencer<Touch: Hashable> {
         primary = nil
         isActive = false
         lastPoint = nil
+        startPoint = nil
+        travel = 0
     }
 }
