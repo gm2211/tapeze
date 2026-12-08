@@ -9,6 +9,9 @@ struct ContentView: View {
     @AppStorage(KeyboardState.showTouchDebugDefaultsKey, store: KeyboardState.settingsDefaults) private var showTouchDebug = false
     @AppStorage(KeyboardState.keyCornerRadiusDefaultsKey, store: KeyboardState.settingsDefaults) private var keyCornerRadius = Double(KeyboardState.defaultKeyCornerRadius)
     @AppStorage(KeyboardState.themeDefaultsKey, store: KeyboardState.settingsDefaults) private var selectedThemeID = KeyboardTheme.tapeze.id
+    @AppStorage(KeyboardState.keyTypefaceDefaultsKey, store: KeyboardState.settingsDefaults) private var keyTypeface = KeyTypeface.rounded.rawValue
+    @AppStorage(KeyboardState.keyWeightShiftDefaultsKey, store: KeyboardState.settingsDefaults) private var keyWeightShift = 0
+    @AppStorage(KeyboardState.keyFontScaleDefaultsKey, store: KeyboardState.settingsDefaults) private var keyFontScale = 1.0
     @State private var splitMode = KeyboardState.storedSplitMode()
     @State private var testText: String = ""
     @State private var isLayoutEditorPresented = false
@@ -35,6 +38,7 @@ struct ContentView: View {
             previewState.showGestureTrail = showGestureTrail
             previewState.keyCornerRadius = CGFloat(keyCornerRadius)
             previewState.selectedThemeID = selectedThemeID
+            previewState.keyLabelFont = currentKeyLabelFont
         }
         .onChange(of: showGestureTrail) { newValue in
             previewState.showGestureTrail = newValue
@@ -45,6 +49,9 @@ struct ContentView: View {
         .onChange(of: selectedThemeID) { newValue in
             previewState.selectedThemeID = newValue
         }
+        .onChange(of: keyTypeface) { _ in previewState.keyLabelFont = currentKeyLabelFont }
+        .onChange(of: keyWeightShift) { _ in previewState.keyLabelFont = currentKeyLabelFont }
+        .onChange(of: keyFontScale) { _ in previewState.keyLabelFont = currentKeyLabelFont }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
                 refreshKeyboardReadsSettings()
@@ -201,6 +208,8 @@ struct ContentView: View {
                 }
             }
 
+            fontSettingsView
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Edge softness")
@@ -279,6 +288,63 @@ struct ContentView: View {
         .background(sectionBackground)
     }
 
+    private var currentKeyLabelFont: KeyLabelFont {
+        KeyLabelFont(
+            typeface: KeyTypeface(rawValue: keyTypeface) ?? .rounded,
+            weightShift: keyWeightShift,
+            scale: CGFloat(keyFontScale)
+        )
+    }
+
+    /// Typeface tiles drawn in the current theme, then weight and size.
+    private var fontSettingsView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Font")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.secondary)
+                .textCase(.uppercase)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(KeyTypeface.allCases) { typeface in
+                        Button {
+                            keyTypeface = typeface.rawValue
+                        } label: {
+                            FontChoice(
+                                font: KeyLabelFont(typeface: typeface, weightShift: keyWeightShift, scale: 1),
+                                theme: previewState.theme,
+                                isSelected: keyTypeface == typeface.rawValue
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(typeface.name) font")
+                        .accessibilityAddTraits(keyTypeface == typeface.rawValue ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            Picker("Weight", selection: $keyWeightShift) {
+                ForEach(KeyLabelFont.weightChoices) { choice in
+                    Text(choice.name).tag(choice.shift)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 10) {
+                Image(systemName: "textformat.size.smaller")
+                    .foregroundColor(.secondary)
+                Slider(value: $keyFontScale, in: KeyLabelFont.scaleRange, step: 0.05)
+                Image(systemName: "textformat.size.larger")
+                    .foregroundColor(.secondary)
+                Text("\(Int((keyFontScale * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 40, alignment: .trailing)
+            }
+        }
+    }
+
     private func refreshKeyboardReadsSettings() {
         keyboardReadsSettings = KeyboardState.settingsDefaults.bool(forKey: KeyboardState.keyboardReadsSettingsDefaultsKey)
     }
@@ -323,6 +389,41 @@ struct ContentView: View {
             Text(text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct FontChoice: View {
+    let font: KeyLabelFont
+    let theme: KeyboardTheme
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [theme.keyGradientTop ?? theme.keyBackground, theme.keyGradientBottom ?? theme.keyBackground],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("A5")
+                        .font(font.font(size: 22, weight: .bold))
+                        .foregroundColor(theme.tapColor)
+                    Text("?")
+                        .font(font.font(size: 13, weight: .medium))
+                        .foregroundColor(theme.swipeColor)
+                }
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(isSelected ? theme.tapColor : theme.keyBorder.opacity(0.65), lineWidth: isSelected ? 2.5 : 1)
+            }
+            .frame(width: 62, height: 46)
+            Text(font.typeface.name)
+                .font(.caption2.weight(isSelected ? .semibold : .regular))
+                .foregroundColor(isSelected ? .primary : .secondary)
         }
     }
 }
