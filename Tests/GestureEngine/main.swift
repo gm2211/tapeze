@@ -393,6 +393,25 @@ do {
     expect("past the last item: nothing", idx(130, 8 * 74 + 10), "-1")
 }
 
+print("landscape key widening")
+do {
+    // Duo cover screen sideways: 528pt input view, 57pt keys, 1.15 cap = 65pt.
+    func kw(_ width: CGFloat, _ height: CGFloat, _ mode: ToolColumnConfig.SpareWidth = .twoColumns) -> String {
+        let base = min(height * 1.15, width)
+        let k = LandscapeKeyWidening.keyWidth(
+            totalWidth: width, keyHeight: height, baseKeyWidth: base.rounded(.down),
+            minimumRailWidth: 60, mode: mode, spacing: 2
+        )
+        let left = width - (k * 4 + 2 * 4)
+        let r = ToolColumnLayout.resolve(available: left, mode: mode, gap: 2)
+        return "\(Int(k)) \(r.columns)x\(Int(r.width.rounded()))+\(Int(r.stripe.rounded()))"
+    }
+    expect("cover screen: keys widen until two tool cells fit", kw(528, 57), "83 2x186+2")
+    expect("one column: keys stop at 1.6:1, the rest stays stripe", kw(528, 57, .oneColumn), "91 1x92+64")
+    expect("widen keeps the capped keys", kw(528, 57, .widen), "65 1x260+0")
+    expect("no room to spare: keys stay as they are", kw(300, 57), "65 1x32+0")
+}
+
 print("tool column settings")
 do {
     func names(_ items: [ToolColumnItem]) -> String {

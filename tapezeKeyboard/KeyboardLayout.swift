@@ -1154,6 +1154,44 @@ enum ToolColumnLayout {
     }
 }
 
+/// Sideways on a phone the keys are short (about 57pt on the Duo's cover
+/// screen), so the 1.15 width cap left them narrow: 65pt keys beside two
+/// 92pt tool cells and a 60pt empty stripe, the tool column taking nearly
+/// half the keyboard. Here the keys widen until the room left over holds
+/// exactly the tool column the setting asks for, so keys and tool cells
+/// come out about the same size and no stripe is left. Past `maxKeyAspect`
+/// keys read as slabs; whatever is still left stays a stripe.
+enum LandscapeKeyWidening {
+    static let maxKeyAspect: CGFloat = 1.6
+
+    /// Key width (the backspace rail matches it) for one keyboard of
+    /// three keys and a rail across `totalWidth`, never below `baseKeyWidth`.
+    static func keyWidth(
+        totalWidth: CGFloat,
+        keyHeight: CGFloat,
+        baseKeyWidth: CGFloat,
+        minimumRailWidth: CGFloat,
+        mode: ToolColumnConfig.SpareWidth,
+        spacing: CGFloat
+    ) -> CGFloat {
+        let one = ToolColumnMetrics.width
+        let toolWidth: CGFloat
+        switch mode {
+        case .widen: return baseKeyWidth
+        case .oneColumn: toolWidth = one
+        case .twoColumns: toolWidth = one * 2 + spacing
+        }
+        // Three keys, three gaps (the last before the rail), the rail, then
+        // the gap before the tool column.
+        let fitted = (totalWidth - toolWidth - spacing * 4) / 4
+        let capped = min(fitted, keyHeight * maxKeyAspect)
+        // A rail held at its minimum would not shrink with the keys, and the
+        // sum above would no longer add up.
+        guard capped > baseKeyWidth, capped >= minimumRailWidth else { return baseKeyWidth }
+        return capped.rounded(.down)
+    }
+}
+
 /// Geometry of the tool column's wheel. Each row is one key row tall
 /// (`rowHeight` = key height + gap), so at rest its cells line up with the
 /// letter rows and the space bar beside them.
