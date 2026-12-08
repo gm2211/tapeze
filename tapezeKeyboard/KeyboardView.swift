@@ -541,7 +541,7 @@ struct KeyboardView: View {
             .overlay(alignment: .top) {
                 if let notice = state.notice {
                     Text(notice)
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .keyFont(size: 14, weight: .medium, scales: false)
                         .foregroundColor(state.theme.specialTextColor)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14)
@@ -586,6 +586,7 @@ struct KeyboardView: View {
         .frame(maxWidth: .infinity, maxHeight: state.layoutHeight, alignment: .top)
         .frame(maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
+        .environment(\.keyLabelFont, state.keyLabelFont)
         .onAppear {
             state.touchHandler = { touch, phase, sample in
                 routeTouch(touch, phase: phase, sample: sample)
@@ -727,7 +728,7 @@ struct KeyboardView: View {
                     )
 
                 Text("0")
-                    .font(.system(size: min(max(spaceHeight * 0.48, 24), 38), weight: .medium, design: .rounded))
+                    .keyFont(size: min(max(spaceHeight * 0.48, 24), 38), weight: .medium)
                     .foregroundColor(state.theme.specialTextColor)
                     .commandLabelDepth(for: state.theme)
                     .frame(width: bottomControls.zeroWidth, height: spaceHeight)
@@ -764,7 +765,7 @@ struct KeyboardView: View {
             Group {
                 if layer == .letters && state.showCenterLabels {
                     Text("␣")
-                        .font(.system(size: min(max(spaceHeight * 0.34, 19), 30), weight: .medium, design: .rounded))
+                        .keyFont(size: min(max(spaceHeight * 0.34, 19), 30), weight: .medium)
                 } else if layer != .letters {
                     Image(systemName: "space")
                         .font(.system(size: min(max(spaceHeight * 0.38, 20), 30), weight: .medium))
@@ -1894,7 +1895,7 @@ struct KeyboardView: View {
             // URL shortcut on h key.
             if pos == KeyboardLayoutData.dotComPosition && layer == .letters && state.isURLField && state.showCenterLabels {
                 Text(".com")
-                    .font(.system(size: min(size.width, size.height) * 0.16, weight: .medium, design: .rounded))
+                    .keyFont(size: min(size.width, size.height) * 0.16, weight: .medium)
                     .foregroundColor(state.theme.swipeColor)
                     .position(x: size.width * 0.5, y: size.height * 0.88)
             }
@@ -3352,7 +3353,7 @@ struct HoldPickerView: View {
             ForEach(Array(picker.choices.enumerated()), id: \.offset) { index, choice in
                 let isSelected = index == picker.selectedIndex
                 Text(choice)
-                    .font(.system(size: 24, weight: .medium, design: .rounded))
+                    .keyFont(size: 24, weight: .medium, scales: false)
                     .foregroundColor(isSelected ? theme.keyboardBackground : theme.tapColor)
                     .frame(width: Self.cellWidth, height: cellHeight)
                     .background(
@@ -3501,7 +3502,7 @@ private struct ToolColumnView: View {
                     .foregroundColor(theme.specialTextColor)
                 if let caption = item.caption {
                     Text(caption)
-                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                        .keyFont(size: 9.5, weight: .medium, scales: false)
                         .foregroundColor(theme.swipeColor)
                 }
             }

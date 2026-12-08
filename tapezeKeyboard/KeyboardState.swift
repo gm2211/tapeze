@@ -70,6 +70,9 @@ class KeyboardState: ObservableObject {
     /// about one line of text visible above the keys.
     static let phoneLandscapeHeightDefaultsKey = "keyboardHeightPhoneLandscape"
     static let themeDefaultsKey = "keyboardTheme"
+    static let keyTypefaceDefaultsKey = "keyLabelTypeface"
+    static let keyWeightShiftDefaultsKey = "keyLabelWeightShift"
+    static let keyFontScaleDefaultsKey = "keyLabelFontScale"
     static let splitModeDefaultsKey = "splitKeyboardMode"
     /// Split or single, saved per ScreenConfiguration by the globe toggle.
     static let splitChoicesDefaultsKey = "splitChoiceByScreen"
@@ -302,6 +305,22 @@ class KeyboardState: ObservableObject {
             }
         }
     }
+    /// Typeface, weight and size of the key labels, chosen in the app.
+    @Published var keyLabelFont = KeyLabelFont.standard
+
+    static func storedKeyLabelFont() -> KeyLabelFont {
+        var font = KeyLabelFont.standard
+        if let raw = settingsDefaults.string(forKey: keyTypefaceDefaultsKey),
+           let typeface = KeyTypeface(rawValue: raw) {
+            font.typeface = typeface
+        }
+        font.weightShift = settingsDefaults.integer(forKey: keyWeightShiftDefaultsKey)
+        if settingsDefaults.object(forKey: keyFontScaleDefaultsKey) != nil {
+            let scale = settingsDefaults.double(forKey: keyFontScaleDefaultsKey)
+            font.scale = CGFloat(min(max(scale, KeyLabelFont.scaleRange.lowerBound), KeyLabelFont.scaleRange.upperBound))
+        }
+        return font
+    }
 
     // Gesture feedback
     /// The pressed key changes on every touchdown and lift. Publishing it from
@@ -372,6 +391,10 @@ class KeyboardState: ObservableObject {
         }
 
         selectedThemeID = Self.settingsDefaults.string(forKey: Self.themeDefaultsKey) ?? KeyboardTheme.tapeze.id
+        let storedFont = Self.storedKeyLabelFont()
+        if keyLabelFont != storedFont {
+            keyLabelFont = storedFont
+        }
 
         loadKeyboardHeight(isPreview: isPreview)
     }
@@ -434,6 +457,10 @@ class KeyboardState: ObservableObject {
         }
 
         selectedThemeID = Self.settingsDefaults.string(forKey: Self.themeDefaultsKey) ?? KeyboardTheme.tapeze.id
+        let storedFont = Self.storedKeyLabelFont()
+        if keyLabelFont != storedFont {
+            keyLabelFont = storedFont
+        }
 
         loadKeyboardHeight(isPreview: !persistsSettings)
     }

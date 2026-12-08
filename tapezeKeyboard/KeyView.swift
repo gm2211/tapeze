@@ -1,5 +1,122 @@
 import SwiftUI
 
+// MARK: - Key label font
+
+/// The typefaces offered for key labels. The four system designs carry every
+/// weight; the others are fonts every iPhone ships with, picked by face name
+/// for the weight nearest the one asked for.
+enum KeyTypeface: String, CaseIterable, Identifiable {
+    case rounded, standard, serif, mono, avenir, futura, typewriter, chalkboard
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .rounded: return "Rounded"
+        case .standard: return "Classic"
+        case .serif: return "Serif"
+        case .mono: return "Mono"
+        case .avenir: return "Avenir"
+        case .futura: return "Futura"
+        case .typewriter: return "Typewriter"
+        case .chalkboard: return "Chalk"
+        }
+    }
+
+    fileprivate var systemDesign: Font.Design? {
+        switch self {
+        case .rounded: return .rounded
+        case .standard: return .default
+        case .serif: return .serif
+        case .mono: return .monospaced
+        default: return nil
+        }
+    }
+
+    /// Faces of a bundled family, lightest first, each with the weight index
+    /// (into `KeyLabelFont.weights`) it stands for.
+    fileprivate var faces: [(index: Int, name: String)] {
+        switch self {
+        case .avenir:
+            return [(0, "AvenirNext-UltraLight"), (3, "AvenirNext-Regular"), (4, "AvenirNext-Medium"),
+                    (5, "AvenirNext-DemiBold"), (6, "AvenirNext-Bold"), (7, "AvenirNext-Heavy")]
+        case .futura:
+            return [(4, "Futura-Medium"), (6, "Futura-Bold")]
+        case .typewriter:
+            return [(2, "AmericanTypewriter-Light"), (3, "AmericanTypewriter"),
+                    (5, "AmericanTypewriter-Semibold"), (6, "AmericanTypewriter-Bold")]
+        case .chalkboard:
+            return [(2, "ChalkboardSE-Light"), (3, "ChalkboardSE-Regular"), (6, "ChalkboardSE-Bold")]
+        default:
+            return []
+        }
+    }
+}
+
+/// How key labels are drawn: a typeface, a weight shift applied to every
+/// label (taps stay heavier than swipes), and a size scale.
+struct KeyLabelFont: Equatable {
+    static let weights: [Font.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+    /// The weight choices offered for the tap labels, which are bold by default.
+    struct WeightChoice: Identifiable {
+        let name: String
+        let shift: Int
+        var id: Int { shift }
+    }
+    static let weightChoices: [WeightChoice] = [
+        .init(name: "Light", shift: -4), .init(name: "Regular", shift: -3), .init(name: "Medium", shift: -2),
+        .init(name: "Semi", shift: -1), .init(name: "Bold", shift: 0), .init(name: "Heavy", shift: 1)
+    ]
+    static let scaleRange: ClosedRange<Double> = 0.8...1.25
+    static let standard = KeyLabelFont()
+
+    var typeface: KeyTypeface = .rounded
+    var weightShift: Int = 0
+    var scale: CGFloat = 1
+
+    func font(size: CGFloat, weight: Font.Weight, scales: Bool = true) -> Font {
+        let base = Self.weights.firstIndex(of: weight) ?? 4
+        // Never thinner than light, so swipe labels stay readable.
+        let index = min(max(base + weightShift, 2), Self.weights.count - 1)
+        let pointSize = scales ? size * scale : size
+        if let design = typeface.systemDesign {
+            return .system(size: pointSize, weight: Self.weights[index], design: design)
+        }
+        let face = typeface.faces.min { abs($0.index - index) < abs($1.index - index) }
+        guard let face else { return .system(size: pointSize, weight: Self.weights[index], design: .rounded) }
+        return .custom(face.name, fixedSize: pointSize)
+    }
+}
+
+private struct KeyLabelFontKey: EnvironmentKey {
+    static let defaultValue = KeyLabelFont.standard
+}
+
+extension EnvironmentValues {
+    var keyLabelFont: KeyLabelFont {
+        get { self[KeyLabelFontKey.self] }
+        set { self[KeyLabelFontKey.self] = newValue }
+    }
+}
+
+private struct KeyLabelFontModifier: ViewModifier {
+    @Environment(\.keyLabelFont) private var keyLabelFont
+    let size: CGFloat
+    let weight: Font.Weight
+    let scales: Bool
+
+    func body(content: Content) -> some View {
+        content.font(keyLabelFont.font(size: size, weight: weight, scales: scales))
+    }
+}
+
+extension View {
+    /// Sets a key label's font from the user's typeface, weight and size.
+    func keyFont(size: CGFloat, weight: Font.Weight, scales: Bool = true) -> some View {
+        modifier(KeyLabelFontModifier(size: size, weight: weight, scales: scales))
+    }
+}
+
 // MARK: - Theme
 
 struct KeyboardTheme: Identifiable {
@@ -724,7 +841,7 @@ struct CharacterKeyView: View {
                 ZStack {
                     if showCenter {
                         Text(displayText(config.tap))
-                            .font(.system(size: centerFontSize(geo), weight: .bold, design: .rounded))
+                            .keyFont(size: centerFontSize(geo), weight: .bold)
                             .foregroundColor(theme.tapColor)
                             .labelDepth(for: theme)
                             .offset(x: labelHorizontalShift)
@@ -734,7 +851,7 @@ struct CharacterKeyView: View {
                         ForEach(symbolOverlayDirections, id: \.self) { dir in
                             if let char = displayedSymbolOverlayLabels[dir] {
                                 Text(char)
-                                    .font(.system(size: symbolOverlayFontSize(geo), weight: .medium, design: .rounded))
+                                    .keyFont(size: symbolOverlayFontSize(geo), weight: .medium)
                                     .foregroundColor(theme.swipeColor.opacity(0.62))
                                     .labelDepth(for: theme)
                                     .lineLimit(1)
@@ -752,7 +869,7 @@ struct CharacterKeyView: View {
                         ForEach(swipeLabelDirections, id: \.self) { dir in
                             if let char = displayedSwipeLabels[dir] {
                                 Text(displayText(char))
-                                    .font(.system(size: swipeFontSize(geo), weight: .medium, design: .rounded))
+                                    .keyFont(size: swipeFontSize(geo), weight: .medium)
                                     .foregroundColor(theme.swipeColor)
                                     .labelDepth(for: theme)
                                     .lineLimit(1)
@@ -906,7 +1023,7 @@ struct DiamondCommandKeyView: View {
 
         case .toggleLayer:
             Text(config.displayLabel ?? "")
-                .font(.system(size: size.height * 0.28, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.28, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
                 .minimumScaleFactor(0.65)
@@ -914,7 +1031,7 @@ struct DiamondCommandKeyView: View {
 
         default:
             Text(config.displayLabel ?? config.tap)
-                .font(.system(size: size.height * 0.26, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.26, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
         }
@@ -1043,13 +1160,13 @@ struct CommandKeyView: View {
 
         case .toggleLayer:
             Text(config.displayLabel ?? "")
-                .font(.system(size: size.height * 0.35, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.35, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
 
         default:
             Text(config.displayLabel ?? config.tap)
-                .font(.system(size: size.height * 0.3, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.3, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
         }
@@ -1249,7 +1366,7 @@ struct BottomNumberKeyView: View {
                 KeySurface(role: .character, isActive: isActive, theme: theme, cornerRadius: cornerRadius)
 
                 Text(config.tap)
-                    .font(.system(size: min(geo.size.width, geo.size.height) * 0.4, weight: .bold, design: .rounded))
+                    .keyFont(size: min(geo.size.width, geo.size.height) * 0.4, weight: .bold)
                     .foregroundColor(theme.tapColor)
                     .labelDepth(for: theme)
             }
