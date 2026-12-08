@@ -286,6 +286,30 @@ let outAndBackRight = (1...12).map { CGPoint(x: CGFloat($0) * 4, y: 0) } + (0...
 expect("globe swipe right and back left toggles split", globeStroke(outAndBackRight), "globeBackAndForth")
 expect("straight globe swipe left is not the split toggle", globeStroke((1...12).map { CGPoint(x: -CGFloat($0) * 4, y: 0) }), "globeSwipeLeft")
 
+print("resizing takes a deliberate swipe from the diamond itself")
+func diamondStroke(from offset: CGPoint, dy: CGFloat, resize: Bool = false) -> GestureResult {
+    let engine = makeEngine()
+    let diamond = CGRect(x: keyWidth - 20, y: keyHeight - 20, width: 40, height: 40)
+    if resize { engine.updateResizeRegion(diamond) } else { engine.updateGlobeRegion(diamond) }
+    let start = CGPoint(x: diamond.midX + offset.x, y: diamond.midY + offset.y)
+    engine.touchBegan(at: start)
+    for i in 1..<8 { engine.touchMoved(to: CGPoint(x: start.x, y: start.y + dy * CGFloat(i) / 8)) }
+    return engine.touchEnded(at: CGPoint(x: start.x, y: start.y + dy))
+}
+func special(_ r: GestureResult) -> String {
+    if case .specialSwipe(let s) = r { return "\(s)" }
+    return "<not special>"
+}
+expect("a long swipe up from the globe grows the keyboard", special(diamondStroke(from: .zero, dy: -45)), "globeSwipeUp")
+expect("a long swipe down from the globe shrinks it", special(diamondStroke(from: .zero, dy: 45)), "globeSwipeDown")
+expect("a short flick up from the globe doesn't resize", special(diamondStroke(from: .zero, dy: -25)), "<not special>")
+expect("a short flick up from the bottom diamond doesn't resize", special(diamondStroke(from: .zero, dy: -25, resize: true)), "<not special>")
+expect("nor does it fire the diamond's tap", "\(diamondStroke(from: .zero, dy: -25, resize: true))", "none")
+expect("a long swipe up from the bottom diamond grows the keyboard", special(diamondStroke(from: .zero, dy: -45, resize: true)), "globeSwipeUp")
+// The hit square's corner lies on the top-left key, outside the diamond.
+expect("a swipe up from the square's corner is the letter key's", special(diamondStroke(from: CGPoint(x: -17, y: -17), dy: -45)), "<not special>")
+expect("same for the bottom diamond", special(diamondStroke(from: CGPoint(x: -17, y: -17), dy: -45, resize: true)), "<not special>")
+
 print("holding a letter offers its accents")
 expect("e hold: number first, then accents", HoldPicker.choicesForHeldKey(letter: "e", number: "8").joined(), "8éèêëēėę")
 expect("h has no accents, so only its number", HoldPicker.choicesForHeldKey(letter: "h", number: "4").joined(), "4")
