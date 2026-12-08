@@ -890,14 +890,31 @@ struct HoldPicker: Equatable {
 
 /// What the paste key should do with what is on the clipboard. A keyboard
 /// can only insert text into the field (`UITextDocumentProxy.insertText`),
-/// so an image can't be pasted from here: iOS gives keyboards no way to hand
-/// the app an image. The best we can do is say so and point at the system
-/// Paste, which can.
+/// and it can't raise the app's own Paste menu either ("the keyboard has no
+/// access to it", Apple's custom keyboard guide). So an image can't be pasted
+/// from here. What we can do is point at the two places that can: the text
+/// box's own Paste, and on iOS 27 the Apple keyboard's paste button, which
+/// pastes a copied image in one tap. A second tap on paste hands over to it.
 enum ClipboardPaste: Equatable {
     case text(String)
     case notice(String)
+    /// An image and nothing typeable: show `imageTip`, and hand over to the
+    /// Apple keyboard if paste is tapped again while the tip is up.
+    case image
 
-    static let imageNotice = "Keyboards can't paste images. Tap the text box, then Paste."
+    static let imageNotice = "To paste the image, tap the text box, then Paste."
+    static let imageHandOffNotice = "To paste the image, tap the text box, then Paste. Or tap paste again to use the Apple keyboard's paste button."
+
+    /// The tip for an image, and whether a second tap may hand over to the
+    /// Apple keyboard (only iOS 27 and later show its paste button).
+    static func imageTip(canHandOff: Bool) -> String {
+        canHandOff ? imageHandOffNotice : imageNotice
+    }
+
+    /// A tap on paste while the image tip is up switches keyboards.
+    static func shouldHandOff(currentNotice: String?, canHandOff: Bool) -> Bool {
+        canHandOff && currentNotice == imageHandOffNotice
+    }
     static let otherNotice = "That can't be pasted as text. Tap the text box, then Paste."
     static let emptyNotice = "The clipboard is empty."
     static let noAccessNotice = "Turn on Full Access for Tapeze to paste."
@@ -912,7 +929,7 @@ enum ClipboardPaste: Equatable {
         if let string, !string.isEmpty { return .text(string) }
         if let url { return .text(url.absoluteString) }
         if !hasFullAccess { return .notice(noAccessNotice) }
-        if hasImages { return .notice(imageNotice) }
+        if hasImages { return .image }
         if itemCount == 0 { return .notice(emptyNotice) }
         return .notice(otherNotice)
     }
