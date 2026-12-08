@@ -188,7 +188,22 @@ struct KeyboardView: View {
         let minimumToolColumnWidth: CGFloat = reservesToolColumn ? ToolColumnMetrics.width : 0
         let roomForKeys = totalWidth - (reservesToolColumn ? minimumToolColumnWidth + spacing : 0)
         let maxKeyWidthBySingle = max((roomForKeys - spacing * CGFloat(gridCols)) / CGFloat(gridCols + 1), 1)
-        let fullKeyWidth = min(keyHeight * maxKeyAspectRatio, maxKeyWidthBySingle)
+        let cappedKeyWidth = min(keyHeight * maxKeyAspectRatio, maxKeyWidthBySingle)
+        // A sideways phone gives its spare width to the keys rather than
+        // to a stripe beside an oversized tool column.
+        let fullKeyWidth = reservesToolColumn && state.screenConfiguration == .smallLandscape
+            ? min(
+                LandscapeKeyWidening.keyWidth(
+                    totalWidth: totalWidth,
+                    keyHeight: keyHeight,
+                    baseKeyWidth: cappedKeyWidth,
+                    minimumRailWidth: minimumControlExtent,
+                    mode: state.toolColumnConfig.spareWidth,
+                    spacing: spacing
+                ),
+                maxKeyWidthBySingle
+            )
+            : cappedKeyWidth
         let baseRailWidth = railWidth(forKeyWidth: fullKeyWidth, totalWidth: roomForKeys, minimum: minimumControlExtent)
         // Width the capped keys leave over goes to the tool column: one
         // column up to its cap, then two side by side once they fit, per the
