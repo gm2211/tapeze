@@ -316,6 +316,7 @@ expect("a swipe down from the globe off its exact centre shrinks the keyboard", 
 expect("so does one from near the globe's lower-left edge", special(diamondStroke(from: CGPoint(x: -12, y: 10), dy: 45)), "globeSwipeDown")
 expect("and from the globe's drawn tip, past the hit square", special(diamondStroke(from: CGPoint(x: 0, y: 24), dy: 45)), "globeSwipeDown")
 expect("a swipe from just off the drawn globe is still the letter's", special(diamondStroke(from: CGPoint(x: 15, y: 15), dy: 45)), "<not special>")
+expect("the bottom diamond keeps its inner area: a swipe from its edge is the letter's", special(diamondStroke(from: CGPoint(x: 8, y: 8), dy: -45, resize: true)), "<not special>")
 
 print("holding a letter offers its accents")
 expect("e hold: number first, then accents", HoldPicker.choicesForHeldKey(letter: "e", number: "8").joined(), "8éèêëēėę")

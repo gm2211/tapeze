@@ -166,7 +166,7 @@ class GestureEngine {
         if spaceBarRegion.contains(start) || spaceBarGutterRegion.contains(start) {
             return analyzeSpaceBarGesture()
         }
-        if ownsStroke(start: start, diamond: globeRegion) {
+        if ownsStroke(start: start, diamond: globeRegion, wholeDrawnShape: true) {
             return analyzeGlobeGesture()
         }
         if ownsStroke(start: start, diamond: resizeRegion) {
@@ -372,12 +372,19 @@ class GestureEngine {
     /// globe that started on the visible globe went to the letter under it:
     /// four tries typed "Ldld" (n and o swiped down). The diamond now owns
     /// every stroke that starts on its drawn shape.
-    private func ownsStroke(start: CGPoint, diamond: CGRect) -> Bool {
+    ///
+    /// Only the globe takes its whole drawn shape. The bottom-right diamond
+    /// keeps the inner part: given all of it, strokes starting near the
+    /// corners of "o" that typed letters in build 105 went to the diamond.
+    private func ownsStroke(start: CGPoint, diamond: CGRect, wholeDrawnShape: Bool = false) -> Bool {
         guard !diamond.isEmpty else { return false }
-        let normalizedX = abs(start.x - diamond.midX) / (diamond.width / 2)
-        let normalizedY = abs(start.y - diamond.midY) / (diamond.height / 2)
-        if normalizedX + normalizedY <= Self.drawnDiamondReach { return true }
+        if wholeDrawnShape {
+            let normalizedX = abs(start.x - diamond.midX) / (diamond.width / 2)
+            let normalizedY = abs(start.y - diamond.midY) / (diamond.height / 2)
+            if normalizedX + normalizedY <= Self.drawnDiamondReach { return true }
+        }
         guard diamond.contains(start) else { return false }
+        if isPointDeepInsideDiamond(start, rect: diamond) { return true }
         return !keyRegions.contains { isMainGridPosition($0.key) && $0.value.contains(start) }
     }
 
