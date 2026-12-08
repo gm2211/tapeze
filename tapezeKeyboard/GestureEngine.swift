@@ -166,10 +166,10 @@ class GestureEngine {
         if spaceBarRegion.contains(start) || spaceBarGutterRegion.contains(start) {
             return analyzeSpaceBarGesture()
         }
-        if !globeRegion.isEmpty && globeRegion.contains(start) {
+        if ownsStroke(start: start, diamond: globeRegion) {
             return analyzeGlobeGesture()
         }
-        if !resizeRegion.isEmpty && resizeRegion.contains(start) {
+        if ownsStroke(start: start, diamond: resizeRegion) {
             return analyzeResizeGesture()
         }
 
@@ -306,9 +306,9 @@ class GestureEngine {
                 return .specialSwipe(.globeSwipeLeft)
             }
         } else {
-            if dy < -minSwipeDistance {
+            if dy < -resizeSwipeDistance {
                 return .specialSwipe(.globeSwipeUp)
-            } else if dy > minSwipeDistance {
+            } else if dy > resizeSwipeDistance {
                 return .specialSwipe(.globeSwipeDown)
             }
         }
@@ -338,14 +338,38 @@ class GestureEngine {
                 return .specialSwipe(.globeSwipeLeft)
             }
         } else {
-            if dy < -minSwipeDistance {
+            if dy < -resizeSwipeDistance {
                 return .specialSwipe(.globeSwipeUp)
-            } else if dy > minSwipeDistance {
+            } else if dy > resizeSwipeDistance {
                 return .specialSwipe(.globeSwipeDown)
             }
+            // Too short to resize, too long to be a tap: nothing, rather
+            // than the diamond's own action.
+            if abs(dy) > minSwipeDistance { return .none }
         }
 
         return .tap(GridPosition(row: 3, col: 3))
+    }
+
+    /// How far a stroke on the globe or bottom-right diamond must travel up
+    /// or down to resize the keyboard: half a key, never less than a swipe.
+    /// At 20pt a letter swipe that started on a diamond's edge was enough to
+    /// resize, and with the keyboard already at its cap it only flashed
+    /// "Tallest that fits below the fold".
+    private var resizeSwipeDistance: CGFloat {
+        max(minSwipeDistance, averageMainKeyHeight() * 0.5)
+    }
+
+    /// Whether a stroke that starts at `start` belongs to the command diamond
+    /// in `diamond` rather than a letter key. The hit square's corners lie on
+    /// the four letter keys around it, and a stroke from there used to be
+    /// read as a globe or resize gesture even though a tap there types the
+    /// letter. The diamond takes it only when the touch is well inside the
+    /// diamond's shape, or in the gap where no letter key is.
+    private func ownsStroke(start: CGPoint, diamond: CGRect) -> Bool {
+        guard !diamond.isEmpty, diamond.contains(start) else { return false }
+        if isPointDeepInsideDiamond(start, rect: diamond) { return true }
+        return !keyRegions.contains { isMainGridPosition($0.key) && $0.value.contains(start) }
     }
 
     private func analyzeKeyboardChordGesture() -> GestureResult.SpecialSwipe? {
