@@ -1119,7 +1119,15 @@ extension ToolColumnConfig {
 
 /// How wide the tool column is and how many cells sit side by side, given the
 /// width the keys and the backspace rail leave over. Width the column can't
-/// use becomes an empty stripe on its outer edge, never next to the rail.
+/// use becomes an empty stripe, shared evenly by both sides of the column so
+/// its padding matches the gap beside the keys.
+///
+/// When two columns don't quite fit, the backspace rail may give up some of
+/// its width (`railSlack`, down to its minimum) so they do: the keys keep
+/// their size and move toward the rail, instead of leaving a stripe beside a
+/// lone column. A 466pt-wide portrait keyboard at 314pt tall had 89pt keys,
+/// one 92pt tool cell and a 12pt stripe; now the rail is 70pt, the keys sit
+/// 18pt further right and the tools are two columns.
 enum ToolColumnLayout {
     /// Narrowest cell worth splitting into two columns for.
     static let minimumCellWidth: CGFloat = 60
@@ -1128,9 +1136,13 @@ enum ToolColumnLayout {
         var columns: Int
         var width: CGFloat
         var stripe: CGFloat
+        /// Width taken from the backspace rail to fit two columns.
+        var railTrim: CGFloat = 0
     }
 
-    static func resolve(available: CGFloat, mode: ToolColumnConfig.SpareWidth, gap: CGFloat) -> Resolved {
+    static func resolve(
+        available: CGFloat, mode: ToolColumnConfig.SpareWidth, gap: CGFloat, railSlack: CGFloat = 0
+    ) -> Resolved {
         let one = ToolColumnMetrics.width
         guard available > one else {
             return Resolved(columns: 1, width: max(available, 0), stripe: 0)
@@ -1143,6 +1155,10 @@ enum ToolColumnLayout {
         case .twoColumns:
             let twoMinimum = minimumCellWidth * 2 + gap
             guard available >= twoMinimum else {
+                let trim = twoMinimum - available
+                if trim <= max(railSlack, 0) {
+                    return Resolved(columns: 2, width: twoMinimum, stripe: 0, railTrim: trim)
+                }
                 return Resolved(columns: 1, width: one, stripe: available - one)
             }
             let width = min(available, one * 2 + gap)
