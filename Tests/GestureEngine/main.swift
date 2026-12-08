@@ -847,6 +847,53 @@ do {
     expect("split: two keys on one half still roll over", decide(true, .typing, false, .typing, false), "commitEarlier")
     expect("single keyboard: key rolls over to backspace", decide(false, .typing, false, .edgeControl, false), "commitEarlier")
     expect("single keyboard: backspace rolls over to a key", decide(false, .edgeControl, false, .typing, false), "commitEarlier")
+    expect(
+        "split: a key touch while backspace is being swiped is the base of the thumb",
+        "\(TouchRollover.decide(isSplit: true, earlier: TouchLanding(zone: .edgeControl, onMirror: true), new: TouchLanding(zone: .typing, onMirror: true), earlierTravel: 30))",
+        "ignoreNew"
+    )
+}
+
+print("swiping backspace while the base of the thumb drags over s")
+do {
+    // Build 103: a swipe left on the split half's backspace typed ">" and "S".
+    // The thumb tip swipes left on the rail; 40ms in, the base of the thumb
+    // lands on "s" beside it and drags along. The swipe must stay a backspace
+    // swipe, with the second contact ignored from touchdown to lift.
+    var sequencer = TouchSequencer<Int>()
+    let edge = TouchLanding(zone: .edgeControl, onMirror: true)
+    let key = TouchLanding(zone: .typing, onMirror: true)
+    var steps: [String] = []
+    func run(_ id: Int, _ phase: TouchSequencer<Int>.Phase, _ x: CGFloat, _ landing: TouchLanding) {
+        for step in sequencer.handle(id, phase: phase, at: CGPoint(x: x, y: 200), landing: landing, isSplit: true) {
+            switch step {
+            case .begin: steps.append("begin\(id)")
+            case .move: break
+            case .finish: steps.append("finish\(id)")
+            case .abandon: steps.append("abandon")
+            }
+        }
+    }
+    run(1, .began, 700, edge)
+    run(1, .moved, 690, edge)
+    run(1, .moved, 675, edge)
+    run(2, .began, 640, key)
+    run(1, .moved, 650, edge)
+    run(2, .moved, 620, key)
+    run(1, .moved, 620, edge)
+    run(2, .ended, 600, key)
+    run(1, .ended, 600, edge)
+    expect("the backspace swipe is finished and the thumb base types nothing", steps.joined(separator: " "), "begin1 finish1")
+
+    // A hand resting still on the rail still gives way to the thumb typing.
+    sequencer = TouchSequencer<Int>()
+    steps = []
+    run(1, .began, 700, edge)
+    run(1, .moved, 702, edge)
+    run(2, .began, 640, key)
+    run(2, .ended, 640, key)
+    run(1, .ended, 702, edge)
+    expect("a still contact on the rail is dropped for the key", steps.joined(separator: " "), "begin1 abandon begin2 finish2")
 }
 
 let splitConfigs: [(name: String, width: CGFloat, mode: SplitKeyboardMode)] = [
