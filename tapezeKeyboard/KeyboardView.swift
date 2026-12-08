@@ -207,17 +207,19 @@ struct KeyboardView: View {
         let baseRailWidth = railWidth(forKeyWidth: fullKeyWidth, totalWidth: roomForKeys, minimum: minimumControlExtent)
         // Width the capped keys leave over goes to the tool column: one
         // column up to its cap, then two side by side once they fit, per the
-        // app's setting. What it can't use becomes an empty stripe on the
-        // column's outer edge. The backspace rail never grows.
+        // app's setting. The rail may narrow (never below its minimum) so two
+        // columns fit; what the column still can't use is shared evenly by
+        // its two sides. The backspace rail never grows.
         let keysBlockWidth = fullKeyWidth * CGFloat(gridCols) + spacing * CGFloat(gridCols) + baseRailWidth
-        let fullRailWidth = baseRailWidth
         let toolLayout = reservesToolColumn
             ? ToolColumnLayout.resolve(
                 available: max(totalWidth - keysBlockWidth - spacing, 0),
                 mode: state.toolColumnConfig.spareWidth,
-                gap: spacing
+                gap: spacing,
+                railSlack: max(baseRailWidth - minimumControlExtent, 0)
             )
             : ToolColumnLayout.Resolved(columns: 1, width: 0, stripe: 0)
+        let fullRailWidth = baseRailWidth - toolLayout.railTrim
         let splitSizing = resolvedSplit.isSplit
             ? resolvedSplit
             : SplitSizing(isSplit: false, keyWidth: fullKeyWidth, railWidth: fullRailWidth)
@@ -279,7 +281,9 @@ struct KeyboardView: View {
             toolColumnFrame = splitToolColumn.frame
         } else if reservesToolColumn {
             toolColumnFrame = CGRect(
-                x: state.commandBarOnRight ? toolLayout.stripe : totalWidth - toolLayout.stripe - toolLayout.width,
+                x: state.commandBarOnRight
+                    ? toolLayout.stripe / 2
+                    : totalWidth - toolLayout.stripe / 2 - toolLayout.width,
                 y: 0,
                 width: toolLayout.width,
                 height: totalHeight

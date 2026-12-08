@@ -409,7 +409,15 @@ do {
     }
     expect("exactly one column: no stripe", res(92), "1x92+0")
     expect("narrower than one: the column shrinks", res(80), "1x80+0")
-    expect("a little over: stripe on the outer edge", res(110), "1x92+18")
+    expect("a little over: stripe shared by both sides", res(110), "1x92+18")
+    func trim(_ available: CGFloat, slack: CGFloat) -> String {
+        let r = ToolColumnLayout.resolve(available: available, mode: .twoColumns, gap: 2, railSlack: slack)
+        return "\(r.columns)x\(Int(r.width.rounded()))+\(Int(r.stripe.rounded())) rail-\(Int(r.railTrim.rounded()))"
+    }
+    expect("rail gives up width so two columns fit", trim(104, slack: 28), "2x122+0 rail-18")
+    expect("rail can't give enough: one column, stripe", trim(104, slack: 10), "1x92+12 rail-0")
+    expect("two columns already fit: rail untouched", trim(130, slack: 28), "2x130+0 rail-0")
+    expect("always one never trims the rail", "\(ToolColumnLayout.resolve(available: 104, mode: .oneColumn, gap: 2, railSlack: 28).railTrim)", "0.0")
     expect("two 60pt cells fit: two columns", res(122), "2x122+0")
     expect("two columns grow to two full cells", res(175), "2x175+0")
     expect("past two full cells: stripe again", res(250), "2x186+64")
