@@ -322,6 +322,7 @@ struct ContentView: View {
                     }
                 }
                 .padding(.vertical, 2)
+                .padding(.horizontal, 2)
             }
 
             Picker("Weight", selection: $keyWeightShift) {

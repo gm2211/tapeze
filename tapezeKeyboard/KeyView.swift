@@ -65,7 +65,7 @@ struct KeyLabelFont: Equatable {
     }
     static let weightChoices: [WeightChoice] = [
         .init(name: "Light", shift: -4), .init(name: "Regular", shift: -3), .init(name: "Medium", shift: -2),
-        .init(name: "Semibold", shift: -1), .init(name: "Bold", shift: 0), .init(name: "Heavy", shift: 1)
+        .init(name: "Semi", shift: -1), .init(name: "Bold", shift: 0), .init(name: "Heavy", shift: 1)
     ]
     static let scaleRange: ClosedRange<Double> = 0.8...1.25
     static let standard = KeyLabelFont()
