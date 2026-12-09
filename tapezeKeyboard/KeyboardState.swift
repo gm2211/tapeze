@@ -59,6 +59,12 @@ class KeyboardState: ObservableObject {
     static let appGroupSuiteName = "group.com.gm2211.tapeze"
     static let settingsDefaults = UserDefaults(suiteName: appGroupSuiteName) ?? .standard
     static let showGestureTrailDefaultsKey = "showGestureTrail"
+    /// While dictating, the keyboard grows taller to fit the dictation bar
+    /// (true, the default) instead of shrinking the keys under it.
+    static let dictationGrowsKeyboardDefaultsKey = "dictationGrowsKeyboard"
+    static var dictationGrowsKeyboard: Bool {
+        settingsDefaults.object(forKey: dictationGrowsKeyboardDefaultsKey) as? Bool ?? true
+    }
     /// Draws the hit regions and each touch over the keyboard, for chasing
     /// taps that land on the wrong key.
     static let showTouchDebugDefaultsKey = "showTouchDebug"
