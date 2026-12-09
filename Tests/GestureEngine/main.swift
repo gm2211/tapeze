@@ -1553,5 +1553,34 @@ for config in duoConfigs {
     }
 }
 
+// MARK: Editable diamonds
+
+do {
+    // A layout saved before the diamonds were editable keeps its key edits
+    // and gets the default diamonds.
+    var old = EditableKeyboardLayout.default
+    old.letterGrid[0][0].setValue("w", at: .right)
+    var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+    json.removeValue(forKey: "diamonds")
+    let legacy = try? JSONDecoder().decode(EditableKeyboardLayout.self, from: JSONSerialization.data(withJSONObject: json))
+    expect("layout saved without diamonds still decodes", legacy?.letterGrid[0][0].value(at: .right) ?? "nil", "w")
+    expect("layout saved without diamonds gets default diamonds",
+           DiamondSlot.allCases.map { legacy?.diamond($0).title ?? "nil" }.joined(separator: ","),
+           "Next keyboard,123 / abc,Shift,Dictation")
+
+    var edited = EditableKeyboardLayout.default
+    edited.diamonds[.bottomRight] = .character("@")
+    edited.diamonds[.topLeft] = .tab
+    let roundTrip = try? JSONDecoder().decode(EditableKeyboardLayout.self, from: JSONEncoder().encode(edited))
+    expect("edited diamonds survive a save", roundTrip == edited ? "same" : "changed", "same")
+
+    expect("diamond rows match the keyboard's tap rows",
+           DiamondSlot.allCases.map { "\($0.commandRow)" }.joined(separator: ","), "0,1,4,3")
+    expect("123 diamond reads abc off the letters",
+           DiamondAction.toggleLayer.keyConfig(layer: .numbers).displayLabel ?? "", "abc")
+    expect("character diamond types its character",
+           DiamondAction.character("@").keyConfig(layer: .letters).tap, "@")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

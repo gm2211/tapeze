@@ -1015,6 +1015,14 @@ struct DiamondCommandKeyView: View {
         case .dictation:
             DictationMicBadge(size: size, scale: 0.62, isActive: isActive, theme: theme)
 
+        case .tab, .clipboard, .backspace:
+            // Diamonds the layout editor assigned one of these actions.
+            Image(systemName: config.specialAction == .tab ? "arrow.right.to.line"
+                  : config.specialAction == .clipboard ? "doc.on.clipboard" : "delete.left")
+                .font(.system(size: size.height * 0.30))
+                .foregroundColor(theme.specialTextColor)
+                .commandLabelDepth(for: theme)
+
         case .shift:
             Image(systemName: isCapsLocked ? "capslock.fill" : (isShifted ? "shift.fill" : "shift"))
                 .font(.system(size: size.height * 0.34))
@@ -1027,6 +1035,15 @@ struct DiamondCommandKeyView: View {
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
                 .minimumScaleFactor(0.65)
+                .lineLimit(1)
+
+        case nil:
+            // A diamond the layout editor set to type a character.
+            Text(config.tap)
+                .keyFont(size: size.height * 0.34, weight: .semibold)
+                .foregroundColor(theme.tapColor)
+                .commandLabelDepth(for: theme)
+                .minimumScaleFactor(0.5)
                 .lineLimit(1)
 
         default:
