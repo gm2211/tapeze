@@ -527,12 +527,46 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// Extra height the keyboard has grown by to fit the dictation strip, so
+    /// the keys under it keep their full size. Zero when not dictating.
+    private var dictationGrowth: CGFloat = 0
+
+    /// The input view's height: the keys' height plus any dictation growth.
+    private var viewHeight: CGFloat {
+        keyboardState.effectiveKeyboardHeight + dictationGrowth
+    }
+
+    /// Never let the grown keyboard cover more than this share of the screen,
+    /// so the field being dictated into stays in view on a sideways phone.
+    private static let maxGrownShareOfScreen: CGFloat = 0.7
+
+    /// How much taller the keyboard may grow for the dictation strip. Past the
+    /// fold in laptop mode, or past `maxGrownShareOfScreen`, the keys give up
+    /// the rest of the strip's room instead.
+    private func dictationGrowthAllowance() -> CGFloat {
+        guard KeyboardState.dictationGrowsKeyboard else { return 0 }
+        let keys = keyboardState.effectiveKeyboardHeight
+        var ceiling = keys + Self.dictationStripHeight
+        if let limit = keyboardState.displayHeightLimit {
+            ceiling = min(ceiling, limit)
+        }
+        if let screen = view.window?.windowScene?.screen {
+            ceiling = min(ceiling, (screen.bounds.height * Self.maxGrownShareOfScreen).rounded(.down))
+        }
+        return max(ceiling - keys, 0)
+    }
+
     private func setKeysMadeRoomForStrip(_ makeRoom: Bool) {
         let inset = makeRoom ? Self.dictationStripHeight : 0
-        guard hostTopConstraint?.constant != inset else { return }
+        let growth = makeRoom ? dictationGrowthAllowance() : 0
+        guard hostTopConstraint?.constant != inset || dictationGrowth != growth else { return }
         hostTopConstraint?.constant = inset
         touchSurfaceTopConstraint?.constant = inset
         hostingController?.view.alpha = makeRoom ? 0.8 : 1
+        if dictationGrowth != growth {
+            dictationGrowth = growth
+            applyKeyboardHeight(viewHeight, animated: true)
+        }
     }
 
     /// A key is about to type. Mid-dictation, keep the mic on: what was said
@@ -611,7 +645,7 @@ class KeyboardViewController: UIInputViewController {
         KeyboardLayoutData.invalidateLayoutCache()
         keyboardState.refreshLayout()
         updateDisplayHeightLimit()
-        applyKeyboardHeight(keyboardState.effectiveKeyboardHeight, animated: false, force: true)
+        applyKeyboardHeight(viewHeight, animated: false, force: true)
         updateInputContext()
         syncDictation()
     }
@@ -930,7 +964,7 @@ class KeyboardViewController: UIInputViewController {
               !heightCorrectionScheduled,
               heightCorrectionsThisAppearance < Self.maxHeightCorrectionsPerAppearance,
               view.window != nil,
-              abs(view.bounds.height - keyboardState.effectiveKeyboardHeight) > 0.5
+              abs(view.bounds.height - viewHeight) > 0.5
         else { return }
 
         heightCorrectionScheduled = true
@@ -968,7 +1002,7 @@ class KeyboardViewController: UIInputViewController {
     /// once we are on screen so a corrective frame change reaches the host
     /// while the field is still focused, instead of only on the next focus.
     private func reassertKeyboardHeightIfNeeded() {
-        let desired = keyboardState.effectiveKeyboardHeight
+        let desired = viewHeight
         guard abs(view.bounds.height - desired) > 0.5 else { return }
 
         heightConstraint?.constant = desired
@@ -999,7 +1033,7 @@ class KeyboardViewController: UIInputViewController {
         updateDisplayHeightLimit()
         // Never force a layout of the system's container from inside a layout
         // pass: the constraint change is picked up by this pass anyway.
-        applyKeyboardHeight(keyboardState.effectiveKeyboardHeight, animated: false, layoutNow: false)
+        applyKeyboardHeight(viewHeight, animated: false, layoutNow: false)
     }
 
     // MARK: - Foldable displays
@@ -1086,7 +1120,8 @@ class KeyboardViewController: UIInputViewController {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] height in
-                self?.applyKeyboardHeight(height, animated: true)
+                guard let self else { return }
+                self.applyKeyboardHeight(height + self.dictationGrowth, animated: true)
             }
     }
 

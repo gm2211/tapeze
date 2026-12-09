@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(KeyboardState.showGestureTrailDefaultsKey, store: KeyboardState.settingsDefaults) private var showGestureTrail = true
     @AppStorage(KeyboardState.showTouchDebugDefaultsKey, store: KeyboardState.settingsDefaults) private var showTouchDebug = false
+    @AppStorage(KeyboardState.dictationGrowsKeyboardDefaultsKey, store: KeyboardState.settingsDefaults) private var dictationGrowsKeyboard = true
     @AppStorage(KeyboardState.keyCornerRadiusDefaultsKey, store: KeyboardState.settingsDefaults) private var keyCornerRadius = Double(KeyboardState.defaultKeyCornerRadius)
     @AppStorage(KeyboardState.themeDefaultsKey, store: KeyboardState.settingsDefaults) private var selectedThemeID = KeyboardTheme.tapeze.id
     @AppStorage(KeyboardState.keyTypefaceDefaultsKey, store: KeyboardState.settingsDefaults) private var keyTypeface = KeyTypeface.rounded.rawValue
@@ -237,6 +238,14 @@ struct ContentView: View {
 
             Toggle("Show gesture trail", isOn: $showGestureTrail)
                 .font(.subheadline)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("Grow keyboard while dictating", isOn: $dictationGrowsKeyboard)
+                    .font(.subheadline)
+                Text("The keyboard gets taller to fit the dictation bar, so the keys keep their size. Off: the keys shrink under the bar instead.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Toggle("Show touch debug overlay", isOn: $showTouchDebug)
