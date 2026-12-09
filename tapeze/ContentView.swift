@@ -16,6 +16,10 @@ struct ContentView: View {
     @State private var testText: String = ""
     @State private var isLayoutEditorPresented = false
     @State private var keyboardReadsSettings = true
+    /// The preview dock pinned to the bottom of the screen can be folded down
+    /// to its header to give the settings the whole screen.
+    @AppStorage("previewDockCollapsed") private var isPreviewCollapsed = false
+    @FocusState private var isTestFieldFocused: Bool
     @StateObject private var previewState = KeyboardState(isPreview: true)
 
     var body: some View {
@@ -23,7 +27,6 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 16) {
                 headerView
                 settingsView
-                previewView
                 setupInstructionsView
             }
             .padding(.horizontal, 16)
@@ -31,6 +34,11 @@ struct ContentView: View {
             .padding(.bottom, 28)
         }
         .background(Color(.systemGroupedBackground))
+        // The preview stays on screen where the keyboard really sits, so every
+        // setting above can be tried without scrolling down to see it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            previewView
+        }
         .onAppear {
             refreshKeyboardReadsSettings()
             previewState.resetLearningPreview()
@@ -84,41 +92,69 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Hidden while the test field is focused, so the field sits right
+    /// above the real keyboard instead of above two keyboards.
+    private var showsPreviewKeyboard: Bool {
+        !isPreviewCollapsed && !isTestFieldFocused
+    }
+
     private var previewView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Keyboard Preview")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isPreviewCollapsed.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.bold))
+                            .rotationEffect(.degrees(isPreviewCollapsed ? 180 : 0))
+                        Text("Preview")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundColor(.primary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isPreviewCollapsed ? "Show keyboard preview" : "Hide keyboard preview")
 
-                Text("Try the keyboard below with the selected settings.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                TextField("Type here to test...", text: $testText)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isTestFieldFocused)
             }
 
-            ZStack {
-                keyboardPreviewBackdrop
+            if showsPreviewKeyboard {
+                ZStack {
+                    keyboardPreviewBackdrop
 
-                KeyboardView(
-                    state: previewState,
-                    onCharacter: { char in testText += char },
-                    onBackspace: {
-                        if !testText.isEmpty { testText.removeLast() }
-                    },
-                    onDeleteWord: deletePreviousPreviewWord,
-                    onDeleteLine: deleteCurrentPreviewLine,
-                    onEnter: { testText += "\n" },
-                    onMoveCursor: { _ in },
-                    onNextKeyboard: nil
-                )
+                    KeyboardView(
+                        state: previewState,
+                        onCharacter: { char in testText += char },
+                        onBackspace: {
+                            if !testText.isEmpty { testText.removeLast() }
+                        },
+                        onDeleteWord: deletePreviousPreviewWord,
+                        onDeleteLine: deleteCurrentPreviewLine,
+                        onEnter: { testText += "\n" },
+                        onMoveCursor: { _ in },
+                        onNextKeyboard: nil
+                    )
+                }
+                .frame(height: previewState.keyboardHeight)
+                .clipShape(RoundedRectangle(cornerRadius: CGFloat(keyCornerRadius), style: .continuous))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .frame(height: previewState.keyboardHeight)
-            .clipShape(RoundedRectangle(cornerRadius: CGFloat(keyCornerRadius), style: .continuous))
-
-            TextField("Type here to test...", text: $testText)
-                .textFieldStyle(.roundedBorder)
         }
-        .padding(14)
-        .background(sectionBackground)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background(
+            Color(.secondarySystemGroupedBackground)
+                .shadow(color: .black.opacity(0.18), radius: 8, y: -2)
+                .ignoresSafeArea(edges: .bottom)
+        )
     }
 
     private var keyboardPreviewBackdrop: some View {
@@ -166,7 +202,7 @@ struct ContentView: View {
             instructionRow(number: 2, text: "Tap \"Add New Keyboard...\"")
             instructionRow(number: 3, text: "Select \"tapeze\"")
             instructionRow(number: 4, text: "Tap \"tapeze\" and turn on \"Allow Full Access\" so it picks up your color and other settings")
-            instructionRow(number: 5, text: "Open Notes or the test field below")
+            instructionRow(number: 5, text: "Open Notes or the test field at the bottom")
             instructionRow(number: 6, text: "Long-press 🌐 and select \"tapeze\"")
 
             Text("Some system fields, including password fields and Safari's address bar, may force Apple's keyboard.")
