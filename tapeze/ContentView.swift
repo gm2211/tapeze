@@ -581,6 +581,9 @@ private struct LayoutEditorView: View {
     @State private var layout = EditableKeyboardLayout.savedOrDefault
     @State private var focusedRow = 1
     @State private var focusedCol = 1
+    /// The diamond being edited, if one is picked instead of a key.
+    @State private var focusedDiamond: DiamondSlot?
+    @State private var diamondDraft = ""
     @State private var selectedPosition: KeyCellPosition?
     @State private var swapSource: LayoutCellReference?
     @State private var draft = ""
@@ -605,10 +608,14 @@ private struct LayoutEditorView: View {
 
                     miniMap
 
-                    Text(swapSource == nil ? "Tap a key to zoom in" : "Pick any key, then the slot to swap with")
+                    Text(swapSource == nil ? "Tap a key or a diamond to edit it" : "Pick any key, then the slot to swap with")
                         .font(.footnote)
                         .foregroundStyle(swapSource == nil ? Color.secondary : Color.accentColor)
 
+                    if let slot = focusedDiamond {
+                        diamondEditor(slot)
+                            .id("inspector")
+                    } else {
                     FocusKeyView(
                         layer: selectedLayer,
                         row: focusedRow,
@@ -624,6 +631,7 @@ private struct LayoutEditorView: View {
 
                     inspector
                         .id("inspector")
+                    }
                 }
                 .padding()
             }
@@ -647,6 +655,10 @@ private struct LayoutEditorView: View {
             }
             .onChange(of: draft) { newValue in
                 applyDraft(newValue)
+            }
+            .onChange(of: diamondDraft) { newValue in
+                guard let slot = focusedDiamond else { return }
+                applyDiamondDraft(newValue, slot: slot)
             }
             .navigationTitle("Layout")
             .navigationBarTitleDisplayMode(.inline)
@@ -674,6 +686,7 @@ private struct LayoutEditorView: View {
                         Button("Restore Default Layout", role: .destructive) {
                             recordHistory()
                             layout = .default
+                            diamondDraft = ""
                             KeyboardLayoutData.restoreDefaultEditableLayout()
                             selectedPosition = nil
                             swapSource = nil
@@ -694,7 +707,7 @@ private struct LayoutEditorView: View {
             ForEach(0..<3, id: \.self) { row in
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { col in
-                        let isFocused = row == focusedRow && col == focusedCol
+                        let isFocused = focusedDiamond == nil && row == focusedRow && col == focusedCol
                         MiniKeyView(key: key(atRow: row, col: col), theme: theme)
                                 .frame(width: 64, height: 64)
                                 .overlay(
@@ -706,6 +719,7 @@ private struct LayoutEditorView: View {
                                 .onTapGesture {
                                     focusedRow = row
                                     focusedCol = col
+                                    focusedDiamond = nil
                                     if swapSource == nil {
                                         selectedPosition = nil
                                         isTyping = false
@@ -717,7 +731,175 @@ private struct LayoutEditorView: View {
                 }
             }
         }
+        .overlay {
+            // The diamonds sit where four keys meet: 64pt keys, 6pt gaps.
+            ZStack(alignment: .topLeading) {
+                ForEach(DiamondSlot.allCases) { slot in
+                    let isFocused = focusedDiamond == slot
+                    MiniDiamondView(
+                        action: layout.diamond(slot),
+                        layer: selectedLayer,
+                        theme: theme,
+                        isFocused: isFocused
+                    )
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focusDiamond(slot) }
+                    .position(
+                        x: slot == .topLeft || slot == .bottomLeft ? 67 : 137,
+                        y: slot == .topLeft || slot == .topRight ? 67 : 137
+                    )
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("\(slot.title): \(layout.diamond(slot).title)")
+                }
+            }
+            .frame(width: 204, height: 204)
+        }
         .padding(.vertical, 4)
+    }
+
+    // MARK: Diamonds
+
+    private func focusDiamond(_ slot: DiamondSlot) {
+        focusedDiamond = slot
+        selectedPosition = nil
+        swapSource = nil
+        isTyping = false
+        if case .character(let value) = layout.diamond(slot) {
+            diamondDraft = value
+        } else {
+            diamondDraft = ""
+        }
+    }
+
+    /// Gives `slot` the tap `action`. A command another diamond already has
+    /// trades places with this one's, so 123 or the globe never vanishes by
+    /// accident.
+    private func setDiamond(_ slot: DiamondSlot, to action: DiamondAction) {
+        let current = layout.diamond(slot)
+        guard current != action else { return }
+        recordHistory()
+        if !action.isCharacter,
+           let other = DiamondSlot.allCases.first(where: { $0 != slot && layout.diamond($0) == action }) {
+            layout.diamonds[other] = current
+        }
+        layout.diamonds[slot] = action
+    }
+
+    private func applyDiamondDraft(_ newValue: String, slot: DiamondSlot) {
+        guard let last = newValue.last else { return }
+        let character = String(last)
+        if newValue != character {
+            diamondDraft = character
+            return
+        }
+        guard !character.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        setDiamond(slot, to: .character(character))
+    }
+
+    @ViewBuilder
+    private func diamondEditor(_ slot: DiamondSlot) -> some View {
+        let current = layout.diamond(slot)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                MiniDiamondView(action: current, layer: selectedLayer, theme: theme, isFocused: false)
+                    .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(slot.title)
+                        .font(.headline)
+                    Text("Tap: \(current.title)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+                ForEach(DiamondAction.commands, id: \.self) { action in
+                    let isOn = current == action
+                    let owner = DiamondSlot.allCases.first { $0 != slot && layout.diamond($0) == action }
+                    Button {
+                        setDiamond(slot, to: action)
+                        diamondDraft = ""
+                        isTyping = false
+                    } label: {
+                        VStack(spacing: 4) {
+                            DiamondActionIcon(action: action, layer: selectedLayer, size: 20)
+                                .frame(height: 24)
+                            Text(action.title)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Text(owner.map { "swaps with \($0.shortTitle)" } ?? " ")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(isOn ? Color.accentColor.opacity(0.22) : Color(.tertiarySystemGroupedBackground))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.accentColor, lineWidth: isOn ? 2 : 0)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+
+            HStack(spacing: 12) {
+                Image(systemName: "character.cursor.ibeam")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 28)
+                Text("Or type a character")
+                    .font(.callout.weight(.semibold))
+                Spacer(minLength: 0)
+                TextField("–", text: $diamondDraft)
+                    .font(.title2.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.asciiCapable)
+                    .focused($isTyping)
+                    .submitLabel(.done)
+                    .onSubmit { isTyping = false }
+                    .frame(width: 56, height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(current.isCharacter ? Color.accentColor : Color.secondary.opacity(0.4), lineWidth: 2)
+                    )
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(.tertiarySystemGroupedBackground))
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Applies to Letters, Symbols and Numbers.")
+                if let note = slot.swipeNote {
+                    Text(note)
+                }
+                if !DiamondSlot.allCases.contains(where: { layout.diamond($0) == .toggleLayer }) {
+                    Label("No diamond opens the numbers now.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+                if !DiamondSlot.allCases.contains(where: { layout.diamond($0) == .nextKeyboard }) {
+                    Label("No globe: use the globe below the keyboard to switch keyboards.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: 440)
+        .background(cardBackground)
     }
 
     // MARK: Inspector
@@ -996,6 +1178,58 @@ private struct MiniKeyView: View {
         }
         .padding(3)
         .background(KeyBackground(theme: theme, cornerRadius: 8))
+    }
+}
+
+/// A diamond between the keys in the mini map: a small rotated square
+/// showing what tapping it does.
+private struct MiniDiamondView: View {
+    let action: DiamondAction
+    let layer: LayoutEditorLayer
+    let theme: KeyboardTheme
+    let isFocused: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height) / 1.414
+            ZStack {
+                RoundedRectangle(cornerRadius: side * 0.18, style: .continuous)
+                    .fill(theme.commandBackground)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: side * 0.18, style: .continuous)
+                            .stroke(isFocused ? Color.accentColor : theme.keyBorder, lineWidth: isFocused ? 3 : 1)
+                    )
+                    .frame(width: side, height: side)
+                    .rotationEffect(.degrees(45))
+                DiamondActionIcon(action: action, layer: layer, size: geo.size.height * 0.32)
+                    .foregroundStyle(action == .shift || action.isCharacter ? theme.tapColor : theme.specialTextColor)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
+/// The icon or label a diamond action shows.
+private struct DiamondActionIcon: View {
+    let action: DiamondAction
+    let layer: LayoutEditorLayer
+    let size: CGFloat
+
+    var body: some View {
+        if let symbol = action.symbol {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .medium))
+        } else if case .character(let value) = action {
+            Text(value)
+                .font(.system(size: size * 1.15, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        } else {
+            Text(layer == .letters ? "123" : "abc")
+                .font(.system(size: size * 0.8, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
     }
 }
 

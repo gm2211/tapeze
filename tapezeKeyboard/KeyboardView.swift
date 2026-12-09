@@ -634,7 +634,7 @@ struct KeyboardView: View {
                 .position(x: mainX + mainGridWidth / 2, y: mainGridHeight / 2)
 
             internalCommandDiamond(
-                config: KeyConfig(tap: "", specialAction: .globe, displayLabel: "globe"),
+                config: KeyboardLayoutData.diamondConfig(.topLeft, layer: layer),
                 position: GridPosition(row: 0, col: commandBarCol),
                 size: diamondSide,
                 center: CGPoint(x: mainX + keySide + spacing / 2, y: rowHeight + spacing / 2),
@@ -643,7 +643,7 @@ struct KeyboardView: View {
             )
 
             internalCommandDiamond(
-                config: KeyConfig(tap: layer == .letters ? "123" : "abc", specialAction: .toggleLayer, displayLabel: layer == .letters ? "123" : "abc"),
+                config: KeyboardLayoutData.diamondConfig(.topRight, layer: layer),
                 position: GridPosition(row: 1, col: commandBarCol),
                 size: diamondSide,
                 center: CGPoint(x: mainX + keySide * 2 + spacing * 1.5, y: rowHeight + spacing / 2),
@@ -652,7 +652,7 @@ struct KeyboardView: View {
             )
 
             internalCommandDiamond(
-                config: KeyConfig(tap: "", specialAction: .dictation, displayLabel: "dictation"),
+                config: KeyboardLayoutData.diamondConfig(.bottomRight, layer: layer),
                 position: GridPosition(row: 3, col: commandBarCol),
                 size: diamondSide,
                 center: CGPoint(x: mainX + keySide * 2 + spacing * 1.5, y: rowHeight * 2 + spacing * 1.5),
@@ -662,7 +662,7 @@ struct KeyboardView: View {
             )
 
             internalCommandDiamond(
-                config: KeyConfig(tap: "", specialAction: .shift, displayLabel: "shift"),
+                config: KeyboardLayoutData.diamondConfig(.bottomLeft, layer: layer),
                 position: GridPosition(row: 4, col: commandBarCol),
                 size: diamondSide,
                 center: CGPoint(x: mainX + keySide + spacing / 2, y: rowHeight * 2 + spacing * 1.5),
@@ -2664,21 +2664,19 @@ struct KeyboardView: View {
     }
 
     private func handleCommandTap(row: Int) {
-        switch row {
-        case 0:
-            handleSpecialAction(.globe)
-        case 1:
-            handleSpecialAction(.toggleLayer)
-        case 2:
-            handleSpecialAction(.backspace)
-        case 3:
-            // The small diamond between the middle and right keys. The big
-            // return key sits in the corner, so this one starts dictation.
-            handleSpecialAction(.dictation)
-        case 4:
-            handleSpecialAction(.shift)
-        default:
-            break
+        // Rows 0, 1, 3 and 4 are the diamonds between the keys; what each
+        // one does comes from the layout editor (globe, 123, dictation and
+        // shift by default). Row 2 is the delete column.
+        guard let slot = DiamondSlot(commandRow: row) else {
+            if row == 2 { handleSpecialAction(.backspace) }
+            return
+        }
+        let config = KeyboardLayoutData.diamondConfig(slot, layer: state.currentLayer)
+        if let action = config.specialAction {
+            handleSpecialAction(action)
+        } else if !config.tap.isEmpty {
+            onCharacter(state.applyCase(config.tap))
+            state.afterCharacterInserted()
         }
     }
 

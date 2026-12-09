@@ -298,10 +298,22 @@ struct KeyboardLayoutData {
         resolvedGrids().symbolOverlay
     }
 
+    /// What each small diamond between the keys does when tapped, from the
+    /// saved layout or the defaults.
+    static func activeDiamondAction(_ slot: DiamondSlot) -> DiamondAction {
+        resolvedGrids().diamonds[slot] ?? EditableKeyboardLayout.defaultDiamonds[slot] ?? .nextKeyboard
+    }
+
+    /// The diamond in `slot` as a key to draw on `layer`.
+    static func diamondConfig(_ slot: DiamondSlot, layer: KeyboardLayer) -> KeyConfig {
+        activeDiamondAction(slot).keyConfig(layer: layer)
+    }
+
     private struct ResolvedGrids {
         let letters: [[KeyConfig]]
         let numbers: [[KeyConfig]]
         let symbolOverlay: [[KeyConfig]]
+        let diamonds: [DiamondSlot: DiamondAction]
     }
 
     /// The grids are read on every render and every keypress, and the keyboard
@@ -317,7 +329,8 @@ struct KeyboardLayoutData {
         let grids = ResolvedGrids(
             letters: saved?.letterGrid.map { row in row.map(\.keyConfig) } ?? letterGrid,
             numbers: saved?.numberGrid.map { row in row.map(\.keyConfig) } ?? numberGrid,
-            symbolOverlay: saved?.symbolOverlayGrid.map { row in row.map(\.keyConfig) } ?? symbolOverlayGrid
+            symbolOverlay: saved?.symbolOverlayGrid.map { row in row.map(\.keyConfig) } ?? symbolOverlayGrid,
+            diamonds: saved?.diamonds ?? EditableKeyboardLayout.defaultDiamonds
         )
         cachedGrids = grids
         return grids
@@ -440,6 +453,15 @@ struct EditableKeyboardLayout: Codable, Equatable {
     var letterGrid: [[EditableKeyConfig]]
     var numberGrid: [[EditableKeyConfig]]
     var symbolOverlayGrid: [[EditableKeyConfig]]
+    /// The four small diamonds between the keys. Shared by every layer.
+    var diamonds: [DiamondSlot: DiamondAction] = EditableKeyboardLayout.defaultDiamonds
+
+    static let defaultDiamonds: [DiamondSlot: DiamondAction] = [
+        .topLeft: .nextKeyboard,
+        .topRight: .toggleLayer,
+        .bottomLeft: .shift,
+        .bottomRight: .dictation,
+    ]
 
     static var `default`: EditableKeyboardLayout {
         EditableKeyboardLayout(
@@ -451,6 +473,166 @@ struct EditableKeyboardLayout: Codable, Equatable {
 
     static var savedOrDefault: EditableKeyboardLayout {
         KeyboardLayoutData.savedEditableLayout() ?? .default
+    }
+
+    /// The diamond action in `slot`, falling back to the default.
+    func diamond(_ slot: DiamondSlot) -> DiamondAction {
+        diamonds[slot] ?? Self.defaultDiamonds[slot] ?? .nextKeyboard
+    }
+}
+
+extension EditableKeyboardLayout {
+    private enum CodingKeys: String, CodingKey {
+        case letterGrid, numberGrid, symbolOverlayGrid, diamonds
+    }
+
+    /// Layouts saved before the diamonds were editable have no `diamonds`;
+    /// they keep the default diamonds instead of failing to decode, which
+    /// would have thrown away every other edit.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        letterGrid = try container.decode([[EditableKeyConfig]].self, forKey: .letterGrid)
+        numberGrid = try container.decode([[EditableKeyConfig]].self, forKey: .numberGrid)
+        symbolOverlayGrid = try container.decode([[EditableKeyConfig]].self, forKey: .symbolOverlayGrid)
+        let saved = (try? container.decodeIfPresent([DiamondSlot: DiamondAction].self, forKey: .diamonds)) ?? nil
+        diamonds = Self.defaultDiamonds.merging(saved ?? [:]) { _, saved in saved }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(letterGrid, forKey: .letterGrid)
+        try container.encode(numberGrid, forKey: .numberGrid)
+        try container.encode(symbolOverlayGrid, forKey: .symbolOverlayGrid)
+        try container.encode(diamonds, forKey: .diamonds)
+    }
+}
+
+// MARK: - Diamonds
+
+/// The four small diamonds where the main keys meet. Their swipes stay with
+/// the position (the top-left one resizes, moves and splits the keyboard;
+/// the bottom-right one resizes it); only the tap is editable.
+enum DiamondSlot: String, CaseIterable, Codable, Identifiable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    var id: String { rawValue }
+
+    /// The command-column row the keyboard files this diamond's taps under.
+    var commandRow: Int {
+        switch self {
+        case .topLeft: return 0
+        case .topRight: return 1
+        case .bottomRight: return 3
+        case .bottomLeft: return 4
+        }
+    }
+
+    init?(commandRow: Int) {
+        guard let slot = Self.allCases.first(where: { $0.commandRow == commandRow }) else { return nil }
+        self = slot
+    }
+
+    var title: String {
+        switch self {
+        case .topLeft: return "Top-left diamond"
+        case .topRight: return "Top-right diamond"
+        case .bottomLeft: return "Bottom-left diamond"
+        case .bottomRight: return "Bottom-right diamond"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .topLeft: return "top-left"
+        case .topRight: return "top-right"
+        case .bottomLeft: return "bottom-left"
+        case .bottomRight: return "bottom-right"
+        }
+    }
+
+    /// Swipes that start on this diamond and do not depend on what it taps.
+    var swipeNote: String? {
+        switch self {
+        case .topLeft: return "Swipes here still resize, widen, move and split the keyboard."
+        case .bottomRight: return "Swipes up and down here still resize the keyboard."
+        case .topRight, .bottomLeft: return nil
+        }
+    }
+}
+
+/// What tapping a diamond does.
+enum DiamondAction: Codable, Hashable {
+    case nextKeyboard
+    case toggleLayer
+    case shift
+    case dictation
+    case enter
+    case backspace
+    case tab
+    case paste
+    case character(String)
+
+    /// The actions offered in the editor, in menu order.
+    static let commands: [DiamondAction] = [
+        .nextKeyboard, .toggleLayer, .shift, .dictation, .enter, .backspace, .tab, .paste,
+    ]
+
+    var title: String {
+        switch self {
+        case .nextKeyboard: return "Next keyboard"
+        case .toggleLayer: return "123 / abc"
+        case .shift: return "Shift"
+        case .dictation: return "Dictation"
+        case .enter: return "Return"
+        case .backspace: return "Delete"
+        case .tab: return "Tab"
+        case .paste: return "Paste"
+        case .character(let value): return "Type \"\(value)\""
+        }
+    }
+
+    /// SF Symbol for the action, or nil when it is drawn as text.
+    var symbol: String? {
+        switch self {
+        case .nextKeyboard: return "globe"
+        case .toggleLayer: return nil
+        case .shift: return "shift"
+        case .dictation: return "mic"
+        case .enter: return "return.left"
+        case .backspace: return "delete.left"
+        case .tab: return "arrow.right.to.line"
+        case .paste: return "doc.on.clipboard"
+        case .character: return nil
+        }
+    }
+
+    var isCharacter: Bool {
+        if case .character = self { return true }
+        return false
+    }
+
+    func keyConfig(layer: KeyboardLayer) -> KeyConfig {
+        switch self {
+        case .nextKeyboard:
+            return KeyConfig(tap: "", specialAction: .globe, displayLabel: "globe")
+        case .toggleLayer:
+            let label = layer == .letters ? "123" : "abc"
+            return KeyConfig(tap: label, specialAction: .toggleLayer, displayLabel: label)
+        case .shift:
+            return KeyConfig(tap: "", specialAction: .shift, displayLabel: "shift")
+        case .dictation:
+            return KeyConfig(tap: "", specialAction: .dictation, displayLabel: "dictation")
+        case .enter:
+            return KeyConfig(tap: "", specialAction: .enter, displayLabel: "return")
+        case .backspace:
+            return KeyConfig(tap: "", specialAction: .backspace, displayLabel: "delete")
+        case .tab:
+            return KeyConfig(tap: "", specialAction: .tab, displayLabel: "tab")
+        case .paste:
+            return KeyConfig(tap: "", specialAction: .clipboard, displayLabel: "paste")
+        case .character(let value):
+            return KeyConfig(tap: value)
+        }
     }
 }
 
