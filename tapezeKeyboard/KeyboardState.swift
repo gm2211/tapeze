@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Combine
 
 // MARK: - Autocapitalization
@@ -12,33 +13,132 @@ enum AutocapitalizationMode {
     case allCharacters
 }
 
-// MARK: - Gesture Trail
+// MARK: - Glitch Recorder
 
-/// The last few touches and what they hit, shown by the touch debug overlay.
-final class TouchDebugModel: ObservableObject {
-    struct Mark {
-        /// Where UIKit says the finger is, in the touch view.
-        let raw: CGPoint
-        /// Where it was hit-tested, after stale-view and split corrections.
-        let mapped: CGPoint
+/// The glitch recorder: `GlitchLog` plus where it is kept. Off unless the
+/// app's "Record typing glitches" setting is on.
+///
+/// It replaced the touch debug overlay, which drew every hit region and a
+/// panel of numbers over the keys and so was never left on. This draws
+/// nothing while typing; a saved glitch shows a small dot for a moment.
+final class GlitchRecorder: ObservableObject {
+    static let enabledDefaultsKey = "recordTypingGlitches"
+    static let glitchesDefaultsKey = "typingGlitches"
+    /// The touches before the keyboard was last put away, for a glitch the
+    /// recorder did not recognise by itself.
+    static let latestDefaultsKey = "typingGlitchesLatest"
+
+    /// True for a moment after a glitch is saved.
+    @Published private(set) var justSaved = false
+    private(set) var isEnabled = false
+    private var log = GlitchLog()
+    private let defaults: UserDefaults
+    private var flashToken = 0
+    /// Size, split and strips of the keyboard as last laid out, written at
+    /// the top of each glitch.
+    var layoutSummary = ""
+
+    init(defaults: UserDefaults = KeyboardState.settingsDefaults) {
+        self.defaults = defaults
     }
 
-    @Published var lines: [String] = []
-    @Published var marks: [Mark] = []
-    @Published var regions: [CGRect] = []
-    @Published var typed: String = ""
-
-    func recordTouch(_ mark: Mark, lines: [String], regions: [CGRect]) {
-        marks = Array((marks + [mark]).suffix(6))
-        self.lines = lines
-        self.regions = regions
+    func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
+        log = GlitchLog(glitches: enabled ? Self.storedGlitches(in: defaults) : [])
     }
 
-    func recordTyped(_ text: String) {
-        let shown = text == "\n" ? "⏎" : (text == " " ? "␣" : text)
-        typed = String((typed + shown).suffix(24))
+    static func storedGlitches(in defaults: UserDefaults = KeyboardState.settingsDefaults) -> [String] {
+        defaults.stringArray(forKey: glitchesDefaultsKey) ?? []
+    }
+
+    /// Everything to share: saved glitches, then the latest touches.
+    static func report(in defaults: UserDefaults = KeyboardState.settingsDefaults) -> String {
+        let glitches = storedGlitches(in: defaults)
+        var parts = ["Tapeze typing glitches: \(glitches.count)"]
+        for (index, glitch) in glitches.enumerated() {
+            parts.append("--- glitch \(index + 1) ---\n\(glitch)")
+        }
+        if let latest = defaults.string(forKey: latestDefaultsKey), !latest.isEmpty {
+            parts.append("--- latest touches ---\n\(latest)")
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    static func clearStored(in defaults: UserDefaults = KeyboardState.settingsDefaults) {
+        defaults.removeObject(forKey: glitchesDefaultsKey)
+        defaults.removeObject(forKey: latestDefaultsKey)
+    }
+
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private var header: String {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        return "\(stamp) \(layoutSummary)"
+    }
+
+    func note(_ line: @autoclosure () -> String, at time: TimeInterval? = nil) {
+        guard isEnabled else { return }
+        log.note(line(), at: time ?? now)
+    }
+
+    func suspect(_ reason: @autoclosure () -> String, at time: TimeInterval? = nil) {
+        guard isEnabled else { return }
+        log.suspect(reason(), at: time ?? now)
+    }
+
+    func typed(_ text: String) {
+        guard isEnabled else { return }
+        let shown = text == "\n" ? "return" : (text == " " ? "space" : text)
+        if log.typed(shown, at: now, header: header) { didSave() }
+    }
+
+    func deleted(_ what: String) {
+        guard isEnabled else { return }
+        log.deleted(what, at: now)
+    }
+
+    func save(_ reason: @autoclosure () -> String, kind: String) {
+        guard isEnabled else { return }
+        if log.save(reason(), kind: kind, at: now, header: header) { didSave() }
+    }
+
+    /// The keyboard is going away: keep its last touches for the report.
+    func persistLatest() {
+        guard isEnabled, !log.recent.isEmpty else { return }
+        defaults.set(([header] + log.recent).joined(separator: "\n"), forKey: Self.latestDefaultsKey)
+    }
+
+    private func didSave() {
+        defaults.set(log.glitches, forKey: Self.glitchesDefaultsKey)
+        flashToken += 1
+        let token = flashToken
+        justSaved = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.flashToken == token else { return }
+            self.justSaved = false
+        }
     }
 }
+
+/// The views that mark where each key grid is really on screen, so a touch
+/// can be checked against the keys as drawn (see `LayoutDrift`).
+final class LayoutProbeStore {
+    weak var primary: UIView?
+    weak var mirror: UIView?
+    /// The view touches are reported in: the controller's touch surface.
+    weak var touchSpace: UIView?
+
+    /// A grid's frame on screen, in the touch surface's coordinates. Nil
+    /// when that grid, or the surface, is not on screen.
+    func drawnFrame(mirror isMirror: Bool) -> CGRect? {
+        guard let probe = isMirror ? mirror : primary, let touchSpace,
+              probe.window != nil, probe.window === touchSpace.window else { return nil }
+        return probe.convert(probe.bounds, to: touchSpace)
+    }
+}
+
+// MARK: - Gesture Trail
 
 final class GestureTrailModel: ObservableObject {
     @Published var points: [CGPoint] = []
@@ -65,9 +165,6 @@ class KeyboardState: ObservableObject {
     static var dictationGrowsKeyboard: Bool {
         settingsDefaults.object(forKey: dictationGrowsKeyboardDefaultsKey) as? Bool ?? true
     }
-    /// Draws the hit regions and each touch over the keyboard, for chasing
-    /// taps that land on the wrong key.
-    static let showTouchDebugDefaultsKey = "showTouchDebug"
     static let keyCornerRadiusDefaultsKey = "keyCornerRadius"
     static let commandBarOnRightDefaultsKey = "commandBarOnRight"
     static let showCenterLabelsDefaultsKey = "showCenterLabels"
@@ -288,8 +385,13 @@ class KeyboardState: ObservableObject {
     @Published var isSymbolOverlayActive: Bool = false
     @Published var showSymbolLabels: Bool = true
     @Published var isURLField: Bool = false
-    @Published var showTouchDebug: Bool = false
-    let touchDebug = TouchDebugModel()
+    /// Records touches around keystrokes that look wrong; see `GlitchRecorder`.
+    let glitches = GlitchRecorder()
+    /// Where the key grids are really drawn; see `LayoutDrift`.
+    let layoutProbes = LayoutProbeStore()
+    /// Called when a touch found the keys drawn somewhere other than where
+    /// it was about to be read. The controller lays everything out again.
+    var onLayoutDrift: (() -> Void)?
     @Published var showGestureTrail: Bool {
         didSet {
             if persistsSettings {
@@ -439,10 +541,7 @@ class KeyboardState: ObservableObject {
     }
 
     func reloadPersistedAppearanceSettings() {
-        let debug = !persistsSettings ? false : Self.settingsDefaults.bool(forKey: Self.showTouchDebugDefaultsKey)
-        if showTouchDebug != debug {
-            showTouchDebug = debug
-        }
+        glitches.setEnabled(persistsSettings && Self.settingsDefaults.bool(forKey: GlitchRecorder.enabledDefaultsKey))
 
         splitMode = Self.storedSplitMode()
         let choices = Self.storedSplitChoices()

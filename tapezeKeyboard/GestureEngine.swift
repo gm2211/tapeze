@@ -1262,6 +1262,10 @@ struct TouchLanding: Equatable {
     /// Size of the contact patch as it landed (`UITouch.majorRadius`), 0
     /// when unknown.
     var radius: CGFloat = 0
+    /// For an edge contact on a split half: whether that half's rail is on
+    /// its inner side, toward the middle of the screen, away from the hand
+    /// that holds it. The left half with its rail on the right, say.
+    var edgeOnInnerSide: Bool = false
 }
 
 /// The backspace rail and the return key below it, beside a grid. Both the
@@ -1349,20 +1353,43 @@ enum TouchRollover {
     /// grid's outer column sits right against the rail). Following it typed
     /// what the base of the thumb drew there: a swipe left on backspace came
     /// out as ">" and "S" from "s" instead of deleting words.
+    ///
+    /// All of that is for a rail on the half's outer side, under the hand.
+    /// A rail on the inner side (the left half's, when it is on the right)
+    /// is the far end of the thumb's reach, and the hand can't rest there.
+    /// The thumb lies flat across the grid to press it, so its pad touches
+    /// the key beside the rail and slides toward the rail as the tip
+    /// presses. There the rail contact is the thumb tip and the key contact
+    /// its pad, whichever lands first. Read the outer way round, backspace
+    /// was thrown away and the pad's slide was typed instead: ")" and "R"
+    /// from "r", ">" from "s", with nothing deleted.
+    /// `sinceEarlierLanded` is how long the earlier contact has been down,
+    /// nil when unknown.
     static func decide(
         isSplit: Bool,
         earlier: TouchLanding,
         new: TouchLanding,
-        earlierTravel: CGFloat = 0
+        earlierTravel: CGFloat = 0,
+        sinceEarlierLanded: TimeInterval? = nil
     ) -> Decision {
         guard isSplit, earlier.onMirror == new.onMirror else { return .commitEarlier }
         switch (earlier.zone, new.zone) {
-        case (.typing, .edgeControl): return .ignoreNew
+        case (.typing, .edgeControl):
+            guard new.edgeOnInnerSide else { return .ignoreNew }
+            // The pad landed a moment before the tip. A key that has been
+            // down longer was pressed on purpose: type it, then follow.
+            if let age = sinceEarlierLanded, age >= 0, age < padLeadWindow { return .dropEarlier }
+            return .commitEarlier
         case (.edgeControl, .typing):
+            if earlier.edgeOnInnerSide { return .ignoreNew }
             return earlierTravel >= swipingTravel ? .ignoreNew : .dropEarlier
         default: return .commitEarlier
         }
     }
+
+    /// A key contact this fresh when the thumb tip reaches an inner rail is
+    /// the pad of that same thumb, which touched down on its way there.
+    static let padLeadWindow: TimeInterval = 0.25
 
     /// An edge contact that has moved this far is a thumb swiping backspace
     /// or return, not a hand resting on it.
@@ -1389,7 +1416,9 @@ enum TouchRollover {
     /// `sinceTypingLift` is the time since a thumb on the same half lifted
     /// off a key, nil when unknown or long ago.
     static func isPalm(isSplit: Bool, landing: TouchLanding, sinceTypingLift: TimeInterval?) -> Bool {
-        guard isSplit, landing.zone == .edgeControl else { return false }
+        // The hand rests on a half's outer side; nothing but a thumb tip
+        // reaches a rail on the inner side.
+        guard isSplit, landing.zone == .edgeControl, !landing.edgeOnInnerSide else { return false }
         if landing.radius >= palmRadius { return true }
         if let gap = sinceTypingLift, gap >= 0, gap < palmAfterLiftWindow { return true }
         return false
@@ -1429,8 +1458,22 @@ struct TouchSequencer<Touch: Hashable> {
     private var travel: CGFloat = 0
     private var startPoint: CGPoint?
     private var landing = TouchLanding(zone: .other, onMirror: false)
+    /// When the driving finger landed.
+    private var landedAt: TimeInterval = 0
     /// When, and on which half, a thumb last lifted off a key.
     private var lastTypingLift: (onMirror: Bool, time: TimeInterval)?
+
+    /// What the last `handle` call decided about a contact that was not
+    /// simply followed, for the glitch recorder. Nil for an ordinary touch.
+    enum Note: String, Equatable {
+        /// An edge contact taken for the hand resting there.
+        case ignoredAsPalm = "ignored as resting hand"
+        case ignoredNew = "ignored beside the finger already down"
+        case droppedEarlier = "took over, earlier contact dropped"
+        case committedEarlier = "rolled over, earlier contact typed"
+        case abandonedAsPalm = "dropped, spread to palm size"
+    }
+    private(set) var lastNote: Note?
 
     /// `time` is the touch's timestamp and `radius` its contact size now
     /// (`UITouch.timestamp`, `UITouch.majorRadius`).
@@ -1443,6 +1486,7 @@ struct TouchSequencer<Touch: Hashable> {
         time: TimeInterval = 0,
         radius: CGFloat = 0
     ) -> [Step] {
+        lastNote = nil
         switch phase {
         case .began:
             var steps: [Step] = []
@@ -1455,22 +1499,28 @@ struct TouchSequencer<Touch: Hashable> {
                 $0.onMirror == newLanding.onMirror ? time - $0.time : nil
             }
             if TouchRollover.isPalm(isSplit: isSplit, landing: newLanding, sinceTypingLift: sinceLift) {
+                lastNote = .ignoredAsPalm
                 return []
             }
             if isActive {
                 switch TouchRollover.decide(
-                    isSplit: isSplit, earlier: landing, new: newLanding, earlierTravel: travel
+                    isSplit: isSplit, earlier: landing, new: newLanding, earlierTravel: travel,
+                    sinceEarlierLanded: time - landedAt
                 ) {
                 case .ignoreNew:
+                    lastNote = .ignoredNew
                     return []
                 case .dropEarlier:
+                    lastNote = .droppedEarlier
                     steps.append(.abandon)
                 case .commitEarlier:
+                    lastNote = .committedEarlier
                     steps.append(lastPoint.map(Step.finish) ?? .abandon)
                 }
             }
             primary = touch
             isActive = true
+            landedAt = time
             landing = newLanding
             lastPoint = point
             startPoint = point
@@ -1482,7 +1532,9 @@ struct TouchSequencer<Touch: Hashable> {
             guard touch == primary, isActive else { return [] }
             // A backspace or return contact that spreads to palm size as the
             // hand settles is dropped before it can delete or repeat.
-            if isSplit, landing.zone == .edgeControl, radius >= TouchRollover.palmRadius {
+            if isSplit, landing.zone == .edgeControl, !landing.edgeOnInnerSide,
+               radius >= TouchRollover.palmRadius {
+                lastNote = .abandonedAsPalm
                 reset()
                 return [.abandon]
             }
