@@ -112,12 +112,10 @@ class KeyboardViewController: UIInputViewController {
                 guard let self else { return }
                 // A globe "tap" in the middle of a typing burst is a misread
                 // keystroke, not a request to leave. Switching is costly on
-                // the unfolded Duo: iOS 27.2.1 crashes the host app inside
-                // its own switch (-[UIKeyboardLayoutStar
-                // activationIndicatorView], index past the end of its key
-                // list), so never switch by accident.
+                // the unfolded Duo (see handleGlobeTap), so never switch by
+                // accident.
                 guard CACurrentMediaTime() - self.lastKeystrokeTime > Self.globeTypingGuard else { return }
-                self.leaveForNextKeyboard()
+                self.handleGlobeTap()
             },
             onToolAction: { [weak self] action in
                 self?.performToolAction(action)
@@ -690,6 +688,53 @@ class KeyboardViewController: UIInputViewController {
 
     // MARK: - Leaving for the next keyboard
 
+    /// Where the latest finger came down, in the main touch surface's space:
+    /// the globe that was just tapped, for anchoring the keyboard menu.
+    private var lastTouchDownPoint: CGPoint?
+    /// An invisible view over the tapped globe. iOS opens its keyboard menu
+    /// above the top centre of the view handed to it.
+    private lazy var inputModeMenuAnchor: UIView = {
+        let anchor = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        anchor.isUserInteractionEnabled = false
+        anchor.backgroundColor = .clear
+        view.addSubview(anchor)
+        return anchor
+    }()
+
+    /// The globe's tap. On a large screen (the Duo unfolded, an iPad) it
+    /// opens iOS's keyboard menu instead of switching straight away.
+    ///
+    /// iOS 27.2 crashes the host app when a keyboard extension switches to
+    /// the next keyboard and that keyboard is Apple's, in its split layout:
+    /// after `advanceToNextInputMode`, -[UIKeyboardLayoutStar
+    /// activationIndicatorView] draws the language label, and on a split
+    /// keyplane it can read one key past the end of its list ("index 43
+    /// beyond bounds [0 .. 42]"). Apple's keyboard is only split on large
+    /// screens. Picking a keyboard from the menu switches without drawing
+    /// that label (`updateIndicator:NO`), so it can't crash.
+    private func handleGlobeTap() {
+        if keyboardState.screenConfiguration?.isLarge == true {
+            showInputModeMenu()
+        } else {
+            leaveForNextKeyboard()
+        }
+    }
+
+    /// Opens the system keyboard menu over the tapped globe. The finger is
+    /// already up, so the event carries no touch for the anchor view; iOS
+    /// reads that as a touch beginning and opens the menu 200 ms later,
+    /// where it stays for the next tap to pick a keyboard.
+    private func showInputModeMenu() {
+        let anchor = inputModeMenuAnchor
+        let side: CGFloat = 44
+        var center = CGPoint(x: view.bounds.midX, y: view.bounds.maxY - side)
+        if let point = lastTouchDownPoint, let surface = mainTouchSurface {
+            center = surface.convert(point, to: view)
+        }
+        anchor.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        handleInputModeList(from: anchor, with: UIEvent())
+    }
+
     /// Hands over to the next keyboard, freezing our size first.
     private func leaveForNextKeyboard() {
         // Freeze our size before iOS starts the swap, not only once
@@ -872,7 +917,9 @@ class KeyboardViewController: UIInputViewController {
         _ sample: MultiTouchSurface.Sample
     ) {
         switch phase {
-        case .began: fingersDown[touch] = CACurrentMediaTime()
+        case .began:
+            fingersDown[touch] = CACurrentMediaTime()
+            lastTouchDownPoint = sample.local
         case .moved: break
         case .ended, .cancelled: fingersDown[touch] = nil
         }
