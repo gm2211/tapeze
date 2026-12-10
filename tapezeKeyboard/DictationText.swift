@@ -10,16 +10,19 @@ enum DictationText {
         let code = raw.split(whereSeparator: { $0 == " " || $0 == ":" })
             .compactMap { Int($0) }
             .first
-        let fallback = "Couldn't dictate here. Tap the arrow to dictate in the Tapeze app."
+        let fallback = "Couldn't dictate here. Tap the mic to try again."
         if raw.contains("kLSRErrorDomain") {
             switch code {
             case 201:
-                return "Dictation is off. Turn it on in Settings › General › Keyboard, or dictate in the app."
+                return "Dictation is off. Turn it on in Settings › General › Keyboard."
             case 300, 301:
-                return "Speech recognition isn't ready on this iPhone yet. Try again in a moment, or dictate in the app."
+                return "Speech recognition isn't ready on this iPhone yet. Try again in a moment."
             default:
                 return fallback
             }
+        }
+        if raw.contains("NotAllowedError") {
+            return "Tapeze can't use the microphone yet. Tap the arrow to allow it in the Tapeze app."
         }
         if raw.contains("kAFAssistantErrorDomain"), code == 1110 || code == 203 {
             return "Didn't catch anything. Tap the mic to try again."

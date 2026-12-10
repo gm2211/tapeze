@@ -168,15 +168,6 @@ class KeyboardViewController: UIInputViewController {
         installDictationOverlay()
         bindKeyboardHeight()
         updateInputContext()
-
-        // Coming back from the app after dictating: the host app becomes
-        // active again, but the keyboard may never disappear and reappear.
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(hostDidBecomeActive),
-            name: .NSExtensionHostDidBecomeActive,
-            object: nil
-        )
     }
 
     override func didReceiveMemoryWarning() {
@@ -201,18 +192,14 @@ class KeyboardViewController: UIInputViewController {
     /// The next phrase starts mid-sentence, so its capital letter goes.
     private var dictationLowercasesFirst = false
     private var dictationOverlay: UIHostingController<DictationOverlayView>?
-    /// The app's session this keyboard is typing into, if any.
-    private var dictationSession: Int?
-    /// Sessions at or below this are done with: never attach to them again.
-    private var lastHandledDictationSession = 0
     /// What this keyboard has typed for the current session, so live updates
     /// can replace it.
     private var dictationTyped = ""
     private var dictationLeadingSpace = ""
-    private var dictationPollTimer: Timer?
-    /// Records right here in the keyboard; the app hop is the fallback.
+    /// Records and transcribes right here in the keyboard. The app only asks
+    /// for permissions; it never records.
     private let inKeyboardDictation = InKeyboardDictation()
-    /// True while `inKeyboardDictation` (not the app) is the one listening.
+    /// True while `inKeyboardDictation` is listening.
     private var isDictatingInKeyboard = false
 
     private func installDictationOverlay() {
@@ -264,28 +251,19 @@ class KeyboardViewController: UIInputViewController {
         inKeyboardDictation.onEnded = { [weak self] failure in
             self?.inKeyboardDictationEnded(failure: failure)
         }
-
-        DictationBridge.observe(DictationBridge.updateNotification) { [weak self] in
-            self?.syncDictation()
-        }
     }
 
-    /// The mic key. Record right here in the keyboard when we can. If not
-    /// (no Full Access, permissions not granted yet), use the app's mic if
-    /// it's still warm, or else hop to the app once to switch it on.
+    /// The mic key. Record right here in the keyboard. If that isn't allowed
+    /// yet (no Full Access, permissions not granted), say why, with the app as
+    /// the way to grant them.
     private func startDictation() {
         guard !isDictatingInKeyboard else { return }
-        let status = DictationBridge.readStatus()
-        lastHandledDictationSession = max(lastHandledDictationSession, status.session)
-        if DictationBridge.isWarm(status) {
-            showDictationOverlay(waitingForMic: true)
-            DictationBridge.post(DictationBridge.startNotification)
-        } else if inKeyboardDictation.unavailableReason(hasFullAccess: hasFullAccess) == nil {
+        if inKeyboardDictation.unavailableReason(hasFullAccess: hasFullAccess) == nil {
             startDictationInKeyboard()
         } else {
             // Say why in the keyboard, with the app as the way out, instead
             // of jumping to the app without warning.
-            showDictationOverlay(waitingForMic: false, pollsApp: false)
+            showDictationOverlay(waitingForMic: false)
             dictationModel.errorMessage = hasFullAccess
                 ? "Tapeze needs the microphone and Speech Recognition to dictate here (\(InKeyboardDictation.permissionSummary)). Open the app to allow them."
                 : "Turn on Allow Full Access for Tapeze (Settings › General › Keyboard › Keyboards › Tapeze) to dictate without leaving the keyboard."
@@ -295,10 +273,9 @@ class KeyboardViewController: UIInputViewController {
     private func startDictationInKeyboard() {
         isDictatingInKeyboard = true
         dictatedAnything = false
-        dictationSession = nil
         dictationTyped = ""
         dictationLeadingSpace = DictationText.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
-        showDictationOverlay(waitingForMic: true, pollsApp: false)
+        showDictationOverlay(waitingForMic: true)
         inKeyboardDictation.start()
     }
 
@@ -393,87 +370,22 @@ class KeyboardViewController: UIInputViewController {
     }
 
     private func finishDictation() {
-        if isDictatingInKeyboard {
-            isDictatingInKeyboard = false
-            hideDictationOverlay()
-            endDictationSession()
-            inKeyboardDictation.stop()
-            return
-        }
-        // The text so far is already in the field. Let go now rather than
-        // wait for the app's final pass, which could land after the user has
-        // moved the cursor.
         hideDictationOverlay()
         endDictationSession()
-        DictationBridge.post(DictationBridge.stopNotification)
+        guard isDictatingInKeyboard else { return }
+        isDictatingInKeyboard = false
+        inKeyboardDictation.stop()
     }
 
     private func cancelDictation() {
-        if isDictatingInKeyboard {
-            isDictatingInKeyboard = false
-            hideDictationOverlay()
-            replaceDictatedText(with: "")
-            endDictationSession()
-            inKeyboardDictation.cancel()
-            return
-        }
         hideDictationOverlay()
-        replaceDictatedText(with: "")
-        endDictationSession()
-        DictationBridge.post(DictationBridge.cancelNotification)
-    }
-
-    /// Reads the app's status and follows it: attach to a new session, stream
-    /// its text into the field, and let go when it ends.
-    private func syncDictation() {
-        // The app isn't involved while the keyboard records by itself.
-        guard !isDictatingInKeyboard, dictationModel.errorMessage == nil else { return }
-        let status = DictationBridge.readStatus()
-
-        if dictationSession == nil {
-            guard status.phase == .listening,
-                  status.session > lastHandledDictationSession,
-                  DictationBridge.isWarm(status) else {
-                if dictationModel.isVisible, !DictationBridge.isWarm(status) {
-                    // Waiting for a mic that went away: hop to the app instead.
-                    hideDictationOverlay()
-                    openContainingApp(DictationBridge.dictateURL)
-                }
-                return
-            }
-            dictationSession = status.session
-            lastHandledDictationSession = status.session
-            dictationTyped = ""
-            dictationLeadingSpace = DictationText.leadingSpace(after: textDocumentProxy.documentContextBeforeInput)
-            showDictationOverlay(waitingForMic: false)
-        }
-
-        guard status.session == dictationSession else {
-            // The app moved on without us (for example it was relaunched).
-            if dictationModel.isVisible { hideDictationOverlay() }
-            endDictationSession()
-            return
-        }
-
-        switch status.phase {
-        case .listening:
-            dictationModel.isWaitingForMic = false
-            dictationModel.transcript = status.transcript
-            dictationModel.push(level: status.level)
-            replaceDictatedText(with: status.transcript)
-            if !DictationBridge.isWarm(status) {
-                hideDictationOverlay()
-                endDictationSession()
-            }
-        case .finished:
-            replaceDictatedText(with: status.transcript)
-            hideDictationOverlay()
-            endDictationSession()
-        case .cancelled, .idle, .unavailable:
+        if isDictatingInKeyboard {
             replaceDictatedText(with: "")
-            hideDictationOverlay()
-            endDictationSession()
         }
+        endDictationSession()
+        guard isDictatingInKeyboard else { return }
+        isDictatingInKeyboard = false
+        inKeyboardDictation.cancel()
     }
 
     private func replaceDictatedText(with transcript: String) {
@@ -512,24 +424,16 @@ class KeyboardViewController: UIInputViewController {
     }
 
     private func endDictationSession() {
-        dictationSession = nil
         dictationTyped = ""
     }
 
-    private func showDictationOverlay(waitingForMic: Bool, pollsApp: Bool = true) {
+    private func showDictationOverlay(waitingForMic: Bool) {
         dictationModel.reset()
         dictationModel.sendSymbol = Self.sendSymbol(for: textDocumentProxy.returnKeyType)
         dictationModel.isWaitingForMic = waitingForMic
         dictationModel.isVisible = true
         dictationOverlay?.view.isHidden = false
         setKeysMadeRoomForStrip(true)
-        dictationPollTimer?.invalidate()
-        dictationPollTimer = nil
-        guard pollsApp else { return }
-        // Darwin notifications can be coalesced; poll too while the overlay is up.
-        dictationPollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async { self?.syncDictation() }
-        }
     }
 
     /// Extra height the keyboard has grown by to fit the dictation strip, so
@@ -602,8 +506,6 @@ class KeyboardViewController: UIInputViewController {
         dictationModel.edit = nil
         dictationOverlay?.view.isHidden = true
         setKeysMadeRoomForStrip(false)
-        dictationPollTimer?.invalidate()
-        dictationPollTimer = nil
     }
 
     /// `UIApplication.open` is marked unavailable to extensions at compile
@@ -623,11 +525,6 @@ class KeyboardViewController: UIInputViewController {
             }
             responder = current.next
         }
-    }
-
-    /// Back from the app after the hop: pick up the session it started.
-    @objc private func hostDidBecomeActive() {
-        syncDictation()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -652,7 +549,6 @@ class KeyboardViewController: UIInputViewController {
         updateDisplayHeightLimit()
         applyKeyboardHeight(viewHeight, animated: false, force: true)
         updateInputContext()
-        syncDictation()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -678,7 +574,7 @@ class KeyboardViewController: UIInputViewController {
         removeBleedSurfaces()
         fingersDown.removeAll()
         disappearCount += 1
-        if dictationSession != nil || dictationModel.isVisible {
+        if isDictatingInKeyboard || dictationModel.isVisible {
             finishDictation()
         }
         inKeyboardDictation.releaseIdleResources()

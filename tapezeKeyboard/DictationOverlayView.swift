@@ -49,7 +49,7 @@ struct DictationOverlayView: View {
     let onDone: () -> Void
     /// Stop listening and throw the text away.
     let onCancel: () -> Void
-    /// Dictate through the Tapeze app instead.
+    /// Open the Tapeze app, to allow the microphone and Speech Recognition.
     let onOpenApp: () -> Void
     /// Pause the words and edit them in the bar.
     let onBeginEdit: () -> Void
@@ -82,7 +82,7 @@ struct DictationOverlayView: View {
                     .lineLimit(3)
                     .minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                CircleButton(systemName: "arrow.up.forward.app", label: "dictate in the Tapeze app",
+                CircleButton(systemName: "arrow.up.forward.app", label: "open the Tapeze app",
                              fill: Self.accent, foreground: .white,
                              diameter: 40, action: onOpenApp)
             } else {
