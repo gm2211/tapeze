@@ -87,28 +87,9 @@ const SHOTS = {
       head: header(th, 'TAPEZE KEYBOARD', 'Nine keys.|*Every letter.*', 'Tap a big letter.|Swipe toward a small one.') };
   },
 
-  // 2. How a key holds nine characters.
-  '02-swipe': () => {
+  // 2. Capitals by drawing a loop.
+  '02-capitals': () => {
     const th = THEMES.mint;
-    const s = 4.0, w = O_KEY[2] * s, L = (1320 - w) / 2, T = 990;
-    const cx = L + (682 - O_KEY[0]) * s, cy = T + (2196 - O_KEY[1]) * s;
-    const dirs = [[-66, -60], [0, -72], [64, -60], [-80, 0], [78, 0], [-66, 60], [0, 72], [64, 60]];
-    const arrows = dirs.map(([dx, dy]) => {
-      const d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
-      return `<line x1="${cx + ux * 26 * s}" y1="${cy + uy * 26 * s}" x2="${cx + ux * (d - 30) * s}" y2="${cy + uy * (d - 30) * s}" stroke="#ffffff" stroke-opacity=".9" stroke-width="10" stroke-linecap="round" marker-end="url(#a2)"/>`;
-    }).join('');
-    const chip = (a, b, x) => `<div class="ex" style="left:${x}px;top:2200px;background:${th.card}"><span style="color:${th.sc}">${a}</span><b style="color:${th.ac}">${b}</b></div>`;
-    return { th, body:
-      crop('01-messages-light.png', O_KEY, s, { left: L, top: T, radius: 110, cls: 'shadow' }) +
-      svg(arrowDefs('a2', '#ffffff') + arrows) +
-      chip('tap', 'o', 70) + chip('↖', 'q', 380) + chip('↓', 'd', 690) + chip('→', 'b', 1000) +
-      `<div class="foot" style="top:2480px;color:${th.sc}">No long-press. No hunting for tiny keys.</div>`,
-      head: header(th, 'HOW IT WORKS', 'Swipe toward|*the letter.*', 'Each key holds a big letter and up to|eight small ones. Flick toward the one you want.') };
-  },
-
-  // 3. Capitals by drawing a loop.
-  '03-capitals': () => {
-    const th = THEMES.sky;
     const s = 3.7, w = T_KEY[2] * s, L = (1320 - w) / 2, T = 960;
     return { th, body:
       crop('02-trail.png', T_KEY, s, { left: L, top: T, radius: 110, cls: 'shadow' }) +
@@ -117,9 +98,9 @@ const SHOTS = {
       head: header(th, 'CAPITALS', 'Draw a loop|*for a capital.*', 'Circle any key and its letter|comes out upper case.') };
   },
 
-  // 4. The numbers layer on the same nine keys.
-  '04-numbers': () => {
-    const th = THEMES.sand;
+  // 3. The numbers layer on the same nine keys.
+  '03-numbers': () => {
+    const th = THEMES.navy;
     const s1 = 0.74, L1 = 70, T1 = 1020, s2 = 1.2, L2 = 400, T2 = 1450;
     const [dx, dy] = [L1 + (800 - GRID[0]) * s1, T1 + (2084 - GRID[1]) * s1];   // the 123 key
     const sym = (t, x) => `<div class="ex" style="left:${x}px;top:2440px;background:${th.card}"><b style="color:${th.hc}">${t}</b></div>`;
@@ -134,9 +115,9 @@ const SHOTS = {
       head: header(th, 'NUMBERS & SYMBOLS', 'Numbers in|*one tap.*', 'Tap 123 and the same nine keys|hold digits and symbols.') };
   },
 
-  // 5. The tool column, each tool labelled.
-  '05-tools': () => {
-    const th = THEMES.navy;
+  // 4. The tool column, each tool labelled.
+  '04-tools': () => {
+    const th = THEMES.mint;
     const box = [48, 1864, 560, 884], s = 1.42, L = 500, T = 940;
     const P = (x, y) => [L + (x - box[0]) * s, T + (y - box[1]) * s];
     const items = [['Undo', 2065], ['Redo', 2280], ['Paste', 2510], ['Copy', 2700]];
@@ -150,11 +131,11 @@ const SHOTS = {
       head: header(th, 'TOOL COLUMN', 'Undo, paste,|*emoji.*', 'Your tools sit right beside the keys.|You choose what goes in the column.') };
   },
 
-  // 6. The space bar as a trackpad.
-  '06-trackpad': () => {
-    const th = THEMES.dusk;
-    const box = [48, 1730, 1224, 1018], s = 0.98, L = (1320 - box[2] * s) / 2, T = 2868 - 100 - box[3] * s;
-    const [sx, sy] = [L + (682 - box[0]) * s, T + (2640 - box[1]) * s];
+  // 5. The space bar as a trackpad.
+  '05-trackpad': () => {
+    const th = THEMES.navy;
+    const box = [336, 2536, 696, 204], s = 1.68, L = (1320 - box[2] * s) / 2, T = 1820;
+    const [sx, sy] = [L + (684 - box[0]) * s, T + (2650 - box[1]) * s];
     const caret = `<i style="display:inline-block;width:6px;height:56px;background:${th.ac};vertical-align:-10px;margin:0 3px;border-radius:3px"></i>`;
     const rows = [['Flick', 'one letter', 'M 0 0 h 110', 'see|you at 7'], ['Back & forth', 'one word', 'M 0 0 h 120 M 120 0 h -90', 'see you|at 7'],
       ['Hold & slide', 'anywhere', 'M 0 0 c 60 -40 120 40 180 0 s 120 -30 180 0', 'see you at 7|']];
@@ -165,13 +146,13 @@ const SHOTS = {
     const gold = '#ffd166';
     return { th, body: html +
       crop('01-messages-light.png', box, s, { left: L, top: T, radius: 54, cls: 'glow' }) +
-      `<svg class="ov" style="z-index:4" width="1320" height="2868">${arrowDefs('a6', gold)}<line x1="${sx - 250}" y1="${sy - 10}" x2="${sx + 250}" y2="${sy - 10}" stroke="${gold}" stroke-width="16" stroke-linecap="round" marker-start="url(#a6)" marker-end="url(#a6)"/><circle cx="${sx}" cy="${sy - 10}" r="44" fill="${gold}" fill-opacity=".35" stroke="${gold}" stroke-width="8"/></svg>`,
-      head: header(th, 'SPACE BAR', 'A trackpad|*under your thumb.*', 'Slide the space bar to move the cursor.|No more poking at text.') };
+      `<svg class="ov" style="z-index:4" width="1320" height="2868">${arrowDefs('a6', gold)}<line x1="${sx - 380}" y1="${sy - 30}" x2="${sx + 380}" y2="${sy - 30}" stroke="${gold}" stroke-width="16" stroke-linecap="round" marker-start="url(#a6)" marker-end="url(#a6)"/><circle cx="${sx}" cy="${sy - 30}" r="56" fill="${gold}" fill-opacity=".35" stroke="${gold}" stroke-width="8"/></svg>` +
+      `<div class="foot" style="top:2300px;color:${th.sc}">No long-press needed.</div>`, head: header(th, 'SPACE BAR', 'A trackpad|*under your thumb.*', 'Slide the space bar to move the cursor.|No more poking at text.') };
   },
 
-  // 7. Themes and fonts.
-  '07-themes': () => {
-    const th = THEMES.ember;
+  // 6. Themes and fonts.
+  '06-themes': () => {
+    const th = THEMES.mint;
     const KEYS = [332, 1864, 940, 884];   // letter keys plus backspace and return
     const lay = (f, name, i) => crop(f, KEYS, 1, { left: 40 + i * 130, top: 930 + i * 300, radius: 48, cls: 'shadow' }) +
       pill(th, name, 40 + i * 130 + 690, 930 + i * 300 + 36, { size: 36 });
@@ -181,9 +162,9 @@ const SHOTS = {
       head: header(th, 'THEMES & FONTS', 'Make it|*yours.*', 'Three color themes, six fonts,|light or dark.') };
   },
 
-  // 8. The layout editor.
-  '08-layout': () => {
-    const th = THEMES.sky;
+  // 7. The layout editor.
+  '07-layout': () => {
+    const th = THEMES.navy;
     const w = 1060, s = (w - 52) / 1320, L = 130, T = 860;
     const at = (x, y) => [L + 26 + x * s, T + 26 + y * s];
     const [kx, ky] = at(625, 875);
@@ -197,9 +178,9 @@ const SHOTS = {
       head: header(th, 'LAYOUT EDITOR', 'Move any|*letter.*', 'Put every letter, symbol and number|where your thumb expects it.') };
   },
 
-  // 9. The split keyboard in landscape.
-  '09-split': () => {
-    const th = THEMES.navy;
+  // 8. The split keyboard in landscape.
+  '08-split': () => {
+    const th = THEMES.mint;
     const cr = [236, 360, 2396, 880], s = 0.53, L = (1320 - cr[2] * s) / 2, T = 1480;
     const X = x => L + (x - cr[0]) * s;
     const top = T + cr[3] * s + 50;
