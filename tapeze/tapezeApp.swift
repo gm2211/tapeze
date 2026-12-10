@@ -15,6 +15,13 @@ struct TapezeApp: App {
                         isEditingToolColumn = true
                         return
                     }
+                    if url == ToolColumnConfig.appSettingsURL {
+                        // The settings are the app's main screen: clear
+                        // anything covering it.
+                        isEditingToolColumn = false
+                        isShowingMicReady = false
+                        return
+                    }
                     guard DictationBridge.isDictateURL(url) else { return }
                     micLaunch = UUID()
                     isShowingMicReady = true

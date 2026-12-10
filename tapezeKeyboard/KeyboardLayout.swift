@@ -1210,10 +1210,14 @@ struct ToolColumnConfig: Codable, Equatable {
     var spareWidth: SpareWidth
     /// A short bar pinned to the top of the column that hides the keyboard.
     var showsHideBar: Bool = true
+    /// Its mirror at the bottom of the column, which opens the app's settings.
+    var showsSettingsBar: Bool = true
 
     static let defaultsKey = "toolColumnConfig"
     /// Opens the app's Left column screen.
     static let settingsURL = URL(string: "tapeze://left-column")!
+    /// Opens the app on its settings, from the column's settings bar.
+    static let appSettingsURL = URL(string: "tapeze://settings")!
     static let recentCountRange = 0...24
 
     static let `default` = ToolColumnConfig(
@@ -1236,7 +1240,8 @@ struct ToolColumnConfig: Codable, Equatable {
         let count = min(max(recentCount, Self.recentCountRange.lowerBound), Self.recentCountRange.upperBound)
         return ToolColumnConfig(
             slots: slots, pinnedEmoji: pinned, recentCount: count,
-            spareWidth: spareWidth, showsHideBar: showsHideBar
+            spareWidth: spareWidth, showsHideBar: showsHideBar,
+            showsSettingsBar: showsSettingsBar
         )
     }
 
@@ -1282,7 +1287,7 @@ struct ToolColumnConfig: Codable, Equatable {
 
 extension ToolColumnConfig {
     enum CodingKeys: String, CodingKey {
-        case slots, pinnedEmoji, recentCount, spareWidth, showsHideBar
+        case slots, pinnedEmoji, recentCount, spareWidth, showsHideBar, showsSettingsBar
     }
 
     /// Settings saved before a key existed keep everything else and take
@@ -1294,7 +1299,8 @@ extension ToolColumnConfig {
             pinnedEmoji: try c.decode([String].self, forKey: .pinnedEmoji),
             recentCount: try c.decode(Int.self, forKey: .recentCount),
             spareWidth: try c.decode(SpareWidth.self, forKey: .spareWidth),
-            showsHideBar: try c.decodeIfPresent(Bool.self, forKey: .showsHideBar) ?? true
+            showsHideBar: try c.decodeIfPresent(Bool.self, forKey: .showsHideBar) ?? true,
+            showsSettingsBar: try c.decodeIfPresent(Bool.self, forKey: .showsSettingsBar) ?? true
         )
     }
 }
@@ -1414,6 +1420,8 @@ enum ToolColumnMetrics {
     static let width: CGFloat = 92
     /// Height of the hide-keyboard bar pinned above the wheel, gap included.
     static let hideBarHeight: CGFloat = 30
+    /// Height of the settings bar pinned below the wheel, gap included.
+    static let settingsBarHeight: CGFloat = 30
     /// Movement under which a touch on the column is a tap, not a scroll.
     static let tapSlop: CGFloat = 10
     /// How far a flick carries on, in seconds of its release speed.

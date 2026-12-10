@@ -564,6 +564,18 @@ do {
     older.showsHideBar = false
     let roundTrip = try! JSONDecoder().decode(ToolColumnConfig.self, from: try! JSONEncoder().encode(older))
     expect("a hidden hide bar stays hidden", "\(roundTrip.showsHideBar)", "false")
+
+    // Saved before the settings bar existed: bar shown, hide bar kept as saved.
+    var noGear = ToolColumnConfig.default
+    noGear.showsHideBar = false
+    var gearJSON = try! JSONSerialization.jsonObject(with: try! JSONEncoder().encode(noGear)) as! [String: Any]
+    gearJSON.removeValue(forKey: "showsSettingsBar")
+    let gearLoaded = try! JSONDecoder().decode(ToolColumnConfig.self, from: try! JSONSerialization.data(withJSONObject: gearJSON))
+    expect("older settings show the settings bar", "\(gearLoaded.showsSettingsBar)", "true")
+    expect("older settings keep the hide bar choice", "\(gearLoaded.showsHideBar)", "false")
+    noGear.showsSettingsBar = false
+    let gearTrip = try! JSONDecoder().decode(ToolColumnConfig.self, from: try! JSONEncoder().encode(noGear)).normalized()
+    expect("a hidden settings bar stays hidden", "\(gearTrip.showsSettingsBar)", "false")
 }
 
 print("emoji picker")

@@ -20,6 +20,8 @@ struct KeyboardView: View {
     var onDictation: (() -> Void)? = nil
     /// Opens the app's Left column settings (long-press on the column).
     var onOpenToolSettings: (() -> Void)? = nil
+    /// Opens the app on its settings (the settings bar under the column).
+    var onOpenSettings: (() -> Void)? = nil
     /// True in the keyboard extension, whose controller delivers touches
     /// through `KeyboardState.touchHandler` instead of a SwiftUI overlay.
     var usesHostTouchSurface: Bool = false
@@ -59,6 +61,7 @@ struct KeyboardView: View {
     @State private var toolDidScroll = false
     /// Whether the current column touch came down on the hide bar.
     @State private var toolTouchOnHideBar = false
+    @State private var toolTouchOnSettingsBar = false
     @State private var toolSettleToken = 0
     /// Fires when a finger rests on the column, to open its settings.
     @State private var toolHoldTask: DispatchWorkItem?
@@ -417,6 +420,7 @@ struct KeyboardView: View {
                         gap: spacing,
                         columns: g.toolColumns,
                         hideBarHeight: toolHideBarHeight,
+                        settingsBarHeight: toolSettingsBarHeight,
                         theme: state.theme
                     )
                     .frame(width: toolColumnFrame.width, height: toolColumnFrame.height)
@@ -430,7 +434,7 @@ struct KeyboardView: View {
                             ToolColumnMetrics.maxOffset(
                                 itemCount: ToolColumnLayout.rowCount(itemCount: toolItems.count, columns: g.toolColumns),
                                 rowHeight: keyHeight + spacing,
-                                gap: spacing, height: toolColumnFrame.height - toolHideBarHeight
+                                gap: spacing, height: toolColumnFrame.height - toolHideBarHeight - toolSettingsBarHeight
                             )
                         )
                     }
@@ -2083,16 +2087,25 @@ struct KeyboardView: View {
         point.y - ctx.toolColumnFrame.minY < toolHideBarHeight
     }
 
+    /// Height of the settings bar below the wheel, zero when it is off.
+    private var toolSettingsBarHeight: CGFloat {
+        state.toolColumnConfig.showsSettingsBar ? ToolColumnMetrics.settingsBarHeight : 0
+    }
+
+    private func isOnToolSettingsBar(_ point: CGPoint, ctx: GestureLayoutContext) -> Bool {
+        ctx.toolColumnFrame.maxY - point.y < toolSettingsBarHeight
+    }
+
     private func toolMaxOffset(_ ctx: GestureLayoutContext) -> CGFloat {
         ToolColumnMetrics.maxOffset(
             itemCount: ToolColumnLayout.rowCount(itemCount: toolItems.count, columns: ctx.toolColumns),
             rowHeight: ctx.toolRowHeight,
-            gap: spacing, height: ctx.toolColumnFrame.height - toolHideBarHeight
+            gap: spacing, height: ctx.toolColumnFrame.height - toolHideBarHeight - toolSettingsBarHeight
         )
     }
 
     private func toolIndex(at point: CGPoint, ctx: GestureLayoutContext) -> Int? {
-        guard !isOnToolHideBar(point, ctx: ctx) else { return nil }
+        guard !isOnToolHideBar(point, ctx: ctx), !isOnToolSettingsBar(point, ctx: ctx) else { return nil }
         return ToolColumnLayout.index(
             at: CGPoint(
                 x: point.x - ctx.toolColumnFrame.minX,
@@ -2111,6 +2124,8 @@ struct KeyboardView: View {
         toolDidScroll = false
         toolTouchOnHideBar = isOnToolHideBar(point, ctx: ctx)
         toolWheel.hidePressed = toolTouchOnHideBar
+        toolTouchOnSettingsBar = isOnToolSettingsBar(point, ctx: ctx)
+        toolWheel.settingsPressed = toolTouchOnSettingsBar
         toolWheel.pressedIndex = toolIndex(at: point, ctx: ctx)
         toolHoldTask?.cancel()
         if let open = onOpenToolSettings {
@@ -2120,6 +2135,7 @@ struct KeyboardView: View {
                 toolDragStart = nil
                 toolWheel.pressedIndex = nil
                 toolWheel.hidePressed = false
+                toolWheel.settingsPressed = false
                 open()
             }
             toolHoldTask = task
@@ -2135,6 +2151,7 @@ struct KeyboardView: View {
             toolHoldTask?.cancel()
             toolWheel.pressedIndex = nil
             toolWheel.hidePressed = false
+            toolWheel.settingsPressed = false
             toolSettleToken += 1
             withAnimation(.easeOut(duration: 0.15)) { toolWheel.isScrolling = true }
         }
@@ -2152,7 +2169,9 @@ struct KeyboardView: View {
             toolDragStart = nil
             toolWheel.pressedIndex = nil
             toolWheel.hidePressed = false
+            toolWheel.settingsPressed = false
             toolTouchOnHideBar = false
+            toolTouchOnSettingsBar = false
             toolSamples = []
         }
         guard toolDragStart != nil else { return }
@@ -2163,6 +2182,15 @@ struct KeyboardView: View {
             if isOnToolHideBar(point, ctx: ctx), ctx.toolColumnFrame.contains(point) {
                 state.isEmojiPickerOpen = false
                 onToolAction(.dismiss)
+            }
+            return
+        }
+
+        if !toolDidScroll, toolTouchOnSettingsBar {
+            // Only a tap that lifts on the bar leaves for the app.
+            if isOnToolSettingsBar(point, ctx: ctx), ctx.toolColumnFrame.contains(point) {
+                state.isEmojiPickerOpen = false
+                onOpenSettings?()
             }
             return
         }
@@ -3560,6 +3588,8 @@ final class ToolWheelModel: ObservableObject {
     @Published var pressedIndex: Int?
     /// True while a finger rests on the hide bar.
     @Published var hidePressed = false
+    /// True while a finger rests on the settings bar.
+    @Published var settingsPressed = false
 }
 
 /// The scrolling column beside the keys: equal, full-size rows that slide
@@ -3574,6 +3604,8 @@ private struct ToolColumnView: View {
     let columns: Int
     /// The hide-keyboard bar pinned above the wheel, gap included; 0 hides it.
     var hideBarHeight: CGFloat = 0
+    /// The settings bar pinned below the wheel, gap included; 0 hides it.
+    var settingsBarHeight: CGFloat = 0
     let theme: KeyboardTheme
 
     var body: some View {
@@ -3583,8 +3615,31 @@ private struct ToolColumnView: View {
                     .frame(height: hideBarHeight)
             }
             wheelBody
+            if settingsBarHeight > 0 {
+                settingsBar
+                    .frame(height: settingsBarHeight)
+            }
         }
         .background(theme.emptyColumnBackground)
+    }
+
+    /// The hide bar's mirror at the foot of the column: same size and
+    /// strength, with a gear, the gap above it instead of below.
+    private var settingsBar: some View {
+        let pressed = wheel.settingsPressed
+        return VStack(spacing: 0) {
+            Color.clear.frame(height: gap)
+            Image(systemName: "gearshape")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(theme.swipeColor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(pressed ? theme.activeKeyBackground : theme.keyBackground.opacity(0.55))
+                )
+                .padding(.horizontal, 3)
+        }
+        .accessibilityLabel("Tapeze settings")
     }
 
     /// A short, full-width strip with the system's dismiss-keyboard glyph.
