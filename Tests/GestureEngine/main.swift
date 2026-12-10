@@ -318,6 +318,28 @@ expect("and from the globe's drawn tip, past the hit square", special(diamondStr
 expect("a swipe from just off the drawn globe is still the letter's", special(diamondStroke(from: CGPoint(x: 15, y: 15), dy: 45)), "<not special>")
 expect("the bottom diamond keeps its inner area: a swipe from its edge is the letter's", special(diamondStroke(from: CGPoint(x: 8, y: 8), dy: -45, resize: true)), "<not special>")
 
+print("a tap anywhere on the drawn mic diamond starts dictation")
+// The bottom diamond owns strokes only near its centre (it also resizes), so
+// a tap on the rest of it used to type the letter underneath. Its forgiving
+// tap target is 0.52 of a key: 40pt × 0.52 / 0.44 ≈ 47pt here.
+func micTap(at offset: CGPoint) -> String {
+    let engine = makeEngine()
+    let diamond = CGRect(x: keyWidth - 20, y: keyHeight - 20, width: 40, height: 40)
+    engine.updateResizeRegion(diamond)
+    let side: CGFloat = 47
+    engine.updateForgivingCommandRegions([
+        GridPosition(row: 3, col: 3): CGRect(x: diamond.midX - side / 2, y: diamond.midY - side / 2, width: side, height: side)
+    ])
+    let point = CGPoint(x: diamond.midX + offset.x, y: diamond.midY + offset.y)
+    engine.touchBegan(at: point)
+    if case .tap(let pos) = engine.touchEnded(at: point) { return "\(pos.row),\(pos.col)" }
+    return "<not a tap>"
+}
+expect("a tap at the mic's centre", micTap(at: .zero), "3,3")
+expect("a tap on the mic's edge, off its centre", micTap(at: CGPoint(x: 8, y: 8)), "3,3")
+expect("a tap near the mic's left tip", micTap(at: CGPoint(x: -20, y: 2)), "3,3")
+expect("a tap just off the drawn mic is the letter's", micTap(at: CGPoint(x: 15, y: 15)) == "3,3" ? "mic" : "letter", "letter")
+
 print("holding a letter offers its accents")
 expect("e hold: number first, then accents", HoldPicker.choicesForHeldKey(letter: "e", number: "8").joined(), "8éèêëēėę")
 expect("h has no accents, so only its number", HoldPicker.choicesForHeldKey(letter: "h", number: "4").joined(), "4")

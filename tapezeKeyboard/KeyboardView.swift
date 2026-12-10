@@ -1388,6 +1388,14 @@ struct KeyboardView: View {
         // and switches to the number layer instead of typing the letter.
         let commandTapSide = min(layout.keySide, layout.rowHeight) * 0.64
         let commandTapHalf = commandTapSide / 2
+        // The bottom-right diamond (the mic by default) also resizes, so it
+        // only owns strokes that start near its centre, about 0.17 of a key
+        // out, while it's drawn to about 0.28. Taps on the rest of it typed
+        // the letter underneath. A tap anywhere on the drawn diamond counts;
+        // the target stops at its edge (0.52 × 1.08 / 2 ≈ 0.28), a little
+        // smaller than 123's and shift's, since it used to fire by mistake.
+        let micTapSide = min(layout.keySide, layout.rowHeight) * 0.52
+        let micTapHalf = micTapSide / 2
 
         // Letter cells come from the same layout numbers that draw the grid,
         // all in one pass. They used to be written by a GeometryReader per key,
@@ -1488,6 +1496,12 @@ struct KeyboardView: View {
                 y: shiftCenter.y - commandTapHalf,
                 width: commandTapSide,
                 height: commandTapSide
+            ),
+            GridPosition(row: 3, col: commandCol): CGRect(
+                x: enterCenter.x - micTapHalf,
+                y: enterCenter.y - micTapHalf,
+                width: micTapSide,
+                height: micTapSide
             )
         ])
     }

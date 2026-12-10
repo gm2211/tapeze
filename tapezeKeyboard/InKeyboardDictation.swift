@@ -128,6 +128,7 @@ final class InKeyboardDictation {
         isActive = true
         hasAudio = false
         endReason = nil
+        recoveries = []
         startEngine()
         capture.start()
     }
@@ -151,29 +152,56 @@ final class InKeyboardDictation {
     /// mic tap in the first second or two after the keyboard came up (when
     /// iOS often starts a fresh keyboard) got the older, less accurate
     /// recognizer.
-    private func startEngine() {
+    ///
+    /// `carrying` is text heard before this recognizer, from one that stopped
+    /// by itself: the new one's words are reported after it, so the caller
+    /// sees one unbroken transcript.
+    private func startEngine(carrying: String = "") {
         let engine = ChoosingEngine { [weak self] in
             await self?.chooseEngine()
         }
         self.engine = engine
-        transcript = ""
+        transcript = carrying
         engine.start(
             onText: { [weak self, weak engine] text in
                 guard let self, let engine, self.engine === engine else { return }
-                self.transcript = text
-                self.onTranscript?(text)
+                self.transcript = TranscriptAccumulator.join(carrying, text)
+                self.onTranscript?(self.transcript)
             },
             onFinished: { [weak self, weak engine] failure in
                 guard let self, let engine, self.engine === engine else { return }
-                if let failure, self.transcript.isEmpty { self.endReason = failure }
                 if failure != nil, engine.chosen is AnalyzerEngineMarker {
                     // Don't keep trying a transcriber that failed; the next
-                    // session uses SFSpeechRecognizer.
+                    // recognizer is SFSpeechRecognizer.
                     self.analyzerReady = false
                 }
+                // The recognizer stopped by itself while the mic is still
+                // on. SFSpeechRecognizer does that after a pause, which used
+                // to end dictation whenever you stopped to think. Keep the
+                // words and listen on with a fresh one.
+                if self.capture.isCapturing, self.mayRecover() {
+                    NSLog("Tapeze dictation: recognizer ended (%@); continuing", failure ?? "final")
+                    self.startEngine(carrying: self.transcript)
+                    return
+                }
+                if let failure, self.transcript.isEmpty { self.endReason = failure }
                 self.end()
             }
         )
+    }
+
+    /// When the session last picked itself up after the recognizer or the
+    /// mic stopped on their own.
+    private var recoveries: [Date] = []
+
+    /// True if the session may recover once more: at most three times in
+    /// any 15 seconds, so something that keeps failing still ends.
+    private func mayRecover() -> Bool {
+        let now = Date()
+        recoveries = recoveries.filter { now.timeIntervalSince($0) < 15 }
+        guard recoveries.count < 3 else { return false }
+        recoveries.append(now)
+        return true
     }
 
     /// The best recognizer available now. Waits up to a moment and a half
@@ -266,9 +294,25 @@ final class InKeyboardDictation {
     }
 
     private func captureEnded(reason: String) {
-        // Interrupted (a call, Siri, another app's audio) or stopped: finish
-        // with what we have rather than lose it.
         guard isActive else { return }
+        // The mic dropped without being asked to. Headsets can do this when
+        // you pause: noise cancelling or a profile switch changes the audio
+        // route, which ends WebKit's capture. Reopen the mic and carry on,
+        // keeping the words; the sample rate may change, so the recognizer
+        // starts fresh too.
+        if reason != "stopped", hasAudio, mayRecover() {
+            NSLog("Tapeze dictation: mic ended (%@); reopening", reason)
+            let heard = transcript
+            engine?.finish()
+            startEngine(carrying: heard)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, self.isActive else { return }
+                self.capture.start()
+            }
+            return
+        }
+        // Interrupted for good (a call, Siri, another app's audio) or
+        // stopped: finish with what we have rather than lose it.
         if endReason == nil { endReason = "mic: \(reason)" }
         engine?.finish()
         end()
@@ -500,6 +544,13 @@ private final class AnalyzerEngine: SpeechEngine, AnalyzerEngineMarker {
                     if !self.isDone {
                         onText(TranscriptAccumulator.join(self.finalized, self.volatile))
                     }
+                }
+                // The results ended without being asked to: say so, so the
+                // session can carry on with a new recognizer.
+                if !self.isDone {
+                    self.isDone = true
+                    self.input?.finish()
+                    onFinished(nil)
                 }
             } catch {
                 if !self.isDone { self.fail(describe(error), onFinished) }
