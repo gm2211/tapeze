@@ -286,7 +286,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Toggle("Record typing glitches", isOn: $recordGlitches)
                     .font(.subheadline)
-                Text("Invisible while you type. When a keystroke looks wrong, the keyboard keeps the last few seconds of touches, and what they typed, on this device. Nothing leaves it unless you share the report.")
+                Text("Invisible while you type, and it never records keys or text. When one touch goes wrong (the keyboard moved under your finger, say) it saves a sentence about that touch: how far things moved and what it was read as. Share report opens the share sheet, so you can read it, then copy or send it.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                 if recordGlitches {

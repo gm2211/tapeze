@@ -21,12 +21,13 @@ enum AutocapitalizationMode {
 /// It replaced the touch debug overlay, which drew every hit region and a
 /// panel of numbers over the keys and so was never left on. This draws
 /// nothing while typing; a saved glitch shows a small dot for a moment.
+/// It is never told which key or character a touch produced.
 final class GlitchRecorder: ObservableObject {
     static let enabledDefaultsKey = "recordTypingGlitches"
     static let glitchesDefaultsKey = "typingGlitches"
-    /// The touches before the keyboard was last put away, for a glitch the
-    /// recorder did not recognise by itself.
-    static let latestDefaultsKey = "typingGlitchesLatest"
+    /// Written by build 115 only, which kept the last touches before the
+    /// keyboard was put away. Removed when found.
+    static let legacyLatestDefaultsKey = "typingGlitchesLatest"
 
     /// True for a moment after a glitch is saved.
     @Published private(set) var justSaved = false
@@ -34,8 +35,8 @@ final class GlitchRecorder: ObservableObject {
     private var log = GlitchLog()
     private let defaults: UserDefaults
     private var flashToken = 0
-    /// Size, split and strips of the keyboard as last laid out, written at
-    /// the top of each glitch.
+    /// Size, split and strips of the keyboard as last laid out, written
+    /// with each glitch.
     var layoutSummary = ""
 
     init(defaults: UserDefaults = KeyboardState.settingsDefaults) {
@@ -43,6 +44,9 @@ final class GlitchRecorder: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
+        if defaults.object(forKey: Self.legacyLatestDefaultsKey) != nil {
+            defaults.removeObject(forKey: Self.legacyLatestDefaultsKey)
+        }
         guard enabled != isEnabled else { return }
         isEnabled = enabled
         log = GlitchLog(glitches: enabled ? Self.storedGlitches(in: defaults) : [])
@@ -52,22 +56,19 @@ final class GlitchRecorder: ObservableObject {
         defaults.stringArray(forKey: glitchesDefaultsKey) ?? []
     }
 
-    /// Everything to share: saved glitches, then the latest touches.
+    /// Everything to share: the saved glitches, as readable text.
     static func report(in defaults: UserDefaults = KeyboardState.settingsDefaults) -> String {
         let glitches = storedGlitches(in: defaults)
         var parts = ["Tapeze typing glitches: \(glitches.count)"]
         for (index, glitch) in glitches.enumerated() {
-            parts.append("--- glitch \(index + 1) ---\n\(glitch)")
-        }
-        if let latest = defaults.string(forKey: latestDefaultsKey), !latest.isEmpty {
-            parts.append("--- latest touches ---\n\(latest)")
+            parts.append("\(index + 1). \(glitch)")
         }
         return parts.joined(separator: "\n\n")
     }
 
     static func clearStored(in defaults: UserDefaults = KeyboardState.settingsDefaults) {
         defaults.removeObject(forKey: glitchesDefaultsKey)
-        defaults.removeObject(forKey: latestDefaultsKey)
+        defaults.removeObject(forKey: legacyLatestDefaultsKey)
     }
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -77,36 +78,25 @@ final class GlitchRecorder: ObservableObject {
         return "\(stamp) \(layoutSummary)"
     }
 
-    func note(_ line: @autoclosure () -> String, at time: TimeInterval? = nil) {
+    func suspect(_ reason: @autoclosure () -> String, kind: String) {
         guard isEnabled else { return }
-        log.note(line(), at: time ?? now)
+        log.suspect(reason(), kind: kind, at: now)
     }
 
-    func suspect(_ reason: @autoclosure () -> String, at time: TimeInterval? = nil) {
+    /// A character was typed. Which one is deliberately not a parameter.
+    func typed() {
         guard isEnabled else { return }
-        log.suspect(reason(), at: time ?? now)
+        if log.typed(at: now, header: header) { didSave() }
     }
 
-    func typed(_ text: String) {
+    func deleted() {
         guard isEnabled else { return }
-        let shown = text == "\n" ? "return" : (text == " " ? "space" : text)
-        if log.typed(shown, at: now, header: header) { didSave() }
-    }
-
-    func deleted(_ what: String) {
-        guard isEnabled else { return }
-        log.deleted(what, at: now)
+        log.deleted()
     }
 
     func save(_ reason: @autoclosure () -> String, kind: String) {
         guard isEnabled else { return }
         if log.save(reason(), kind: kind, at: now, header: header) { didSave() }
-    }
-
-    /// The keyboard is going away: keep its last touches for the report.
-    func persistLatest() {
-        guard isEnabled, !log.recent.isEmpty else { return }
-        defaults.set(([header] + log.recent).joined(separator: "\n"), forKey: Self.latestDefaultsKey)
     }
 
     private func didSave() {
@@ -122,19 +112,55 @@ final class GlitchRecorder: ObservableObject {
 }
 
 /// The views that mark where each key grid is really on screen, so a touch
-/// can be checked against the keys as drawn (see `LayoutDrift`).
+/// can be checked against the keys as drawn (see `LayoutDrift`) and as they
+/// were when the finger was aimed (see `AimHistory`).
 final class LayoutProbeStore {
     weak var primary: UIView?
     weak var mirror: UIView?
     /// The view touches are reported in: the controller's touch surface.
     weak var touchSpace: UIView?
 
-    /// A grid's frame on screen, in the touch surface's coordinates. Nil
-    /// when that grid, or the surface, is not on screen.
-    func drawnFrame(mirror isMirror: Bool) -> CGRect? {
-        guard let probe = isMirror ? mirror : primary, let touchSpace,
-              probe.window != nil, probe.window === touchSpace.window else { return nil }
-        return probe.convert(probe.bounds, to: touchSpace)
+    /// Where the touch surface and the key grids are, in window coordinates.
+    struct Shown: Equatable {
+        var surface: CGRect
+        var primary: CGRect?
+        var mirror: CGRect?
+    }
+
+    private var history = AimHistory<Shown>()
+
+    /// What is there right now. Nil when the surface is not on screen.
+    func live() -> Shown? {
+        guard let touchSpace, let window = touchSpace.window else { return nil }
+        // To half a point, so rounding never reads as a change.
+        func rounded(_ r: CGRect) -> CGRect {
+            func h(_ v: CGFloat) -> CGFloat { (v * 2).rounded() / 2 }
+            return CGRect(x: h(r.minX), y: h(r.minY), width: h(r.width), height: h(r.height))
+        }
+        func frame(_ probe: UIView?) -> CGRect? {
+            guard let probe, probe.window === window else { return nil }
+            return rounded(probe.convert(probe.bounds, to: nil))
+        }
+        return Shown(
+            surface: rounded(touchSpace.convert(touchSpace.bounds, to: nil)),
+            primary: frame(primary),
+            mirror: frame(mirror)
+        )
+    }
+
+    /// Notes what is on screen. The controller calls this a few times a
+    /// second while the keyboard is up.
+    func observe(at time: TimeInterval) {
+        guard let shown = live() else { return }
+        history.observe(shown, at: time)
+    }
+
+    /// For a finger landing at `time`: what is there now, and what it was
+    /// aimed at. The two differ when the keyboard changed in the moment
+    /// before it landed.
+    func aim(at time: TimeInterval) -> (live: Shown, aimed: Shown)? {
+        guard let shown = live() else { return nil }
+        return (shown, history.aimed(live: shown, at: time))
     }
 }
 
