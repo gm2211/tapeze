@@ -674,6 +674,10 @@ final class SplitSim {
     let edgeColumn: EdgeControlColumn
     let bottomRow: CGFloat = 60
 
+    /// False replays build 111, which read a rail on a half's inner side
+    /// (the left half's, on the right) like one under the hand.
+    var knowsInnerRails = true
+
     /// `bleed` is the strip iOS leaves beside the input view on each side
     /// (iOS 26 landscape); the halves reach into it as the keyboard does.
     init(width: CGFloat, railOnRight: Bool, mode splitMode: SplitKeyboardMode, bleed: CGFloat = 0) {
@@ -783,7 +787,12 @@ final class SplitSim {
             fingersDown.remove(id)
         }
         let point = CGPoint(x: raw.x + dx, y: raw.y)
-        let landing = TouchLanding(zone: classify(point).landingZone, onMirror: dx != 0, radius: radius)
+        // The left half is the primary: its rail is on its inner side when
+        // on the right, the right half's when on the left.
+        let landing = TouchLanding(
+            zone: classify(point).landingZone, onMirror: dx != 0, radius: radius,
+            edgeOnInnerSide: knowsInnerRails && mirror != nil && railOnRight != (dx != 0)
+        )
         let steps = sequencer.handle(
             id, phase: phase, at: point, landing: landing, isSplit: mirror != nil,
             time: now, radius: radius
@@ -954,58 +963,65 @@ for config in splitConfigs {
             let name = "\(config.name), rails \(railOnRight ? "right" : "left"), \(side) half"
             func sim() -> SplitSim { SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode) }
 
-            // The reported bug: "original" on one half. Reaching for "a" brings
-            // the base of the thumb down on the rail; it is still there when
-            // the thumb lands on "n" for "l", and it touches again as the
-            // thumb curls down. Read as rollovers that typed "in".
-            do {
-                let k = sim()
-                let palm = k.railPoint(onMirror: onMirror)
-                k.tap(1, iKey, onMirror: onMirror)
-                k.tap(2, nKey, onMirror: onMirror)
-                let a = k.keyCentre(aKey, onMirror: onMirror)
-                k.down(3, a)
-                k.down(4, palm)
-                k.up(3, a)
-                let n = k.keyCentre(nKey, onMirror: onMirror)
-                let lStroke = k.path(from: n, degrees: 270, length: k.half)
-                k.down(5, n)
-                k.up(4, palm)
-                k.touch(5, .moved, lStroke[0])
-                k.touch(5, .moved, lStroke[1])
-                k.down(6, palm)
-                for p in lStroke.dropFirst(2).dropLast() { k.touch(5, .moved, p) }
-                k.up(5, lStroke[lStroke.count - 1])
-                k.up(6, palm)
-                expect("\(name): \"inal\" with the palm brushing the rail", k.text, "inal")
-            }
+            // The palm cases are for a rail under the hand, on the half's
+            // outer side, where "original" was reported (the right half,
+            // rail right). A rail on the inner side is the far end of the
+            // thumb's reach: nothing rests there, and a contact on it is the
+            // thumb tip (see the flat-thumb tests below).
+            if railOnRight == onMirror {
+                // The reported bug: "original" on one half. Reaching for "a" brings
+                // the base of the thumb down on the rail; it is still there when
+                // the thumb lands on "n" for "l", and it touches again as the
+                // thumb curls down. Read as rollovers that typed "in".
+                do {
+                    let k = sim()
+                    let palm = k.railPoint(onMirror: onMirror)
+                    k.tap(1, iKey, onMirror: onMirror)
+                    k.tap(2, nKey, onMirror: onMirror)
+                    let a = k.keyCentre(aKey, onMirror: onMirror)
+                    k.down(3, a)
+                    k.down(4, palm)
+                    k.up(3, a)
+                    let n = k.keyCentre(nKey, onMirror: onMirror)
+                    let lStroke = k.path(from: n, degrees: 270, length: k.half)
+                    k.down(5, n)
+                    k.up(4, palm)
+                    k.touch(5, .moved, lStroke[0])
+                    k.touch(5, .moved, lStroke[1])
+                    k.down(6, palm)
+                    for p in lStroke.dropFirst(2).dropLast() { k.touch(5, .moved, p) }
+                    k.up(5, lStroke[lStroke.count - 1])
+                    k.up(6, palm)
+                    expect("\(name): \"inal\" with the palm brushing the rail", k.text, "inal")
+                }
 
-            // The palm lands first, then the thumb: nothing typed is deleted.
-            do {
-                let k = sim()
-                let palm = k.railPoint(onMirror: onMirror)
-                k.tap(1, iKey, onMirror: onMirror)
-                k.tap(2, nKey, onMirror: onMirror)
-                k.down(3, palm)
-                let a = k.keyCentre(aKey, onMirror: onMirror)
-                k.down(4, a)
-                k.up(4, a)
-                k.up(3, palm)
-                k.swipe(5, nKey, degrees: 270, length: k.half, onMirror: onMirror)
-                expect("\(name): palm down before the thumb deletes nothing", k.text, "inal")
-            }
+                // The palm lands first, then the thumb: nothing typed is deleted.
+                do {
+                    let k = sim()
+                    let palm = k.railPoint(onMirror: onMirror)
+                    k.tap(1, iKey, onMirror: onMirror)
+                    k.tap(2, nKey, onMirror: onMirror)
+                    k.down(3, palm)
+                    let a = k.keyCentre(aKey, onMirror: onMirror)
+                    k.down(4, a)
+                    k.up(4, a)
+                    k.up(3, palm)
+                    k.swipe(5, nKey, degrees: 270, length: k.half, onMirror: onMirror)
+                    expect("\(name): palm down before the thumb deletes nothing", k.text, "inal")
+                }
 
-            // The palm lands in the return corner instead of on the rail.
-            do {
-                let k = sim()
-                let railX = onMirror ? k.mirror!.railX : k.primaryRailX
-                let corner = CGPoint(x: railX + k.rail / 2, y: k.gridHeight + 30)
-                let a = k.keyCentre(aKey, onMirror: onMirror)
-                k.down(1, a)
-                k.down(2, corner)
-                k.up(1, a)
-                k.up(2, corner)
-                expect("\(name): palm on the return corner adds no newline", k.text, "a")
+                // The palm lands in the return corner instead of on the rail.
+                do {
+                    let k = sim()
+                    let railX = onMirror ? k.mirror!.railX : k.primaryRailX
+                    let corner = CGPoint(x: railX + k.rail / 2, y: k.gridHeight + 30)
+                    let a = k.keyCentre(aKey, onMirror: onMirror)
+                    k.down(1, a)
+                    k.down(2, corner)
+                    k.up(1, a)
+                    k.up(2, corner)
+                    expect("\(name): palm on the return corner adds no newline", k.text, "a")
+                }
             }
 
             // Backspace and return still work on their own.
@@ -1403,6 +1419,87 @@ for config in duoConfigs {
                 expect("\(name): \"model\"", k.text, "model")
             }
 
+            // This half's rail is on its inner side, away from the hand: the
+            // left half with rails right, the right half with rails left.
+            let inner = railOnRight != onMirror
+            if inner {
+                // The reported bug ("@orche>>RR))" for six backspaces): the
+                // thumb lies flat across the grid to reach the rail, so its
+                // pad touches the key beside the rail and slides toward it
+                // as the tip presses backspace.
+                let padKey = GridPosition(row: 1, col: railOnRight ? 2 : 0)
+                let toward: Double = railOnRight ? 0 : 180
+                func flatThumb(_ k: SplitSim, padFirst: Bool, outAndBack: Bool = false) {
+                    typeModel(k, onMirror: onMirror)
+                    let tip = k.railPoint(onMirror: onMirror)
+                    let c = k.keyCentre(padKey, onMirror: onMirror)
+                    let padStart = CGPoint(x: c.x + (railOnRight ? 1 : -1) * k.kw * 0.25, y: c.y)
+                    var slide = k.path(from: padStart, degrees: toward, length: k.half)
+                    if outAndBack { slide += slide.dropLast().reversed() + [padStart] }
+                    if padFirst {
+                        k.down(21, padStart, radius: 22)
+                        k.touch(21, .moved, slide[0], radius: 22)
+                        k.down(20, tip, radius: 15)
+                    } else {
+                        k.down(20, tip, radius: 15)
+                        k.down(21, padStart, radius: 22, after: 0.03)
+                        k.touch(21, .moved, slide[0], radius: 22)
+                    }
+                    for p in slide.dropFirst() { k.touch(21, .moved, p, radius: 22) }
+                    if padFirst {
+                        k.up(20, tip, radius: 15)
+                        k.up(21, slide.last!, radius: 22)
+                    } else {
+                        k.up(21, slide.last!, radius: 22)
+                        k.up(20, tip, radius: 15)
+                    }
+                }
+                func outcome(_ k: SplitSim) -> String {
+                    k.text == "mode" ? "deleted" : "typed \"\(k.text.dropFirst(5))\" deleting \(max(5 - k.text.count, 0))"
+                }
+                // What build 111 did with it: backspace thrown away, the
+                // pad's slide typed.
+                let junk = railOnRight ? ")" : "("
+                do {
+                    let k = sim()
+                    k.knowsInnerRails = false
+                    flatThumb(k, padFirst: false)
+                    expect("\(name): build 111, flat thumb on backspace, tip first", outcome(k), "typed \"\(junk)\" deleting 0")
+                }
+                do {
+                    let k = sim()
+                    k.knowsInnerRails = false
+                    flatThumb(k, padFirst: true)
+                    expect("\(name): build 111, flat thumb on backspace, pad first", outcome(k), "typed \"\(junk)\" deleting 0")
+                }
+                for padFirst in [false, true] {
+                    for outAndBack in [false, true] {
+                        let k = sim()
+                        flatThumb(k, padFirst: padFirst, outAndBack: outAndBack)
+                        expect(
+                            "\(name): flat thumb on backspace, \(padFirst ? "pad" : "tip") first\(outAndBack ? ", pad slides out and back" : "")",
+                            outcome(k), "deleted"
+                        )
+                    }
+                }
+                // A key held on purpose, then backspace from another finger,
+                // is still two fingers: the key types, backspace deletes it.
+                do {
+                    let k = sim()
+                    typeModel(k, onMirror: onMirror)
+                    let c = k.keyCentre(padKey, onMirror: onMirror)
+                    let tip = k.railPoint(onMirror: onMirror)
+                    k.down(21, c)
+                    k.down(20, tip, radius: 15, after: 0.4)
+                    k.up(20, tip, radius: 15)
+                    k.up(21, c)
+                    expect("\(name): a key held 0.4s, then backspace", k.text, "model")
+                }
+                // The hand can't rest on an inner rail: the cases below are
+                // for a rail under the hand.
+                continue
+            }
+
             // The reported bug: the thumb's base lands on backspace 30ms after
             // "l" lifts and rests there.
             do {
@@ -1551,6 +1648,140 @@ for config in duoConfigs {
             expect("\(name): \(strokes.count) letters x \(cases / strokes.count) resting-hand contacts", misses.prefix(5).joined(separator: "; "), "")
         }
     }
+}
+
+print("\nSplit keyboard: a rail on a half's inner side is pressed by the thumb tip")
+
+do {
+    let key = TouchLanding(zone: .typing, onMirror: false)
+    let innerRail = TouchLanding(zone: .edgeControl, onMirror: false, edgeOnInnerSide: true)
+    let outerRail = TouchLanding(zone: .edgeControl, onMirror: false)
+    func decide(_ a: TouchLanding, _ b: TouchLanding, age: TimeInterval, travel: CGFloat = 0) -> String {
+        "\(TouchRollover.decide(isSplit: true, earlier: a, new: b, earlierTravel: travel, sinceEarlierLanded: age))"
+    }
+    expect("inner rail pressed just after its neighbour key: the key was the pad", decide(key, innerRail, age: 0.05), "dropEarlier")
+    expect("inner rail pressed while a key has been held: two fingers", decide(key, innerRail, age: 0.6), "commitEarlier")
+    expect("key touched while the inner rail is pressed: the pad", decide(innerRail, key, age: 0.05), "ignoreNew")
+    expect("outer rail touched while a key is held: still the hand", decide(key, outerRail, age: 0.05), "ignoreNew")
+    expect("key touched while the hand rests on the outer rail: still the thumb", decide(outerRail, key, age: 0.05), "dropEarlier")
+    expect("a big contact on an inner rail is a flat thumb, not a palm",
+           "\(TouchRollover.isPalm(isSplit: true, landing: TouchLanding(zone: .edgeControl, onMirror: false, radius: 60, edgeOnInnerSide: true), sinceTypingLift: 0.05))", "false")
+    expect("a big contact on an outer rail is still a palm",
+           "\(TouchRollover.isPalm(isSplit: true, landing: TouchLanding(zone: .edgeControl, onMirror: false, radius: 60), sinceTypingLift: nil))", "true")
+}
+
+// MARK: Layout drift
+
+print("\nKeys drawn away from their touch targets are read where they are drawn")
+
+do {
+    let expected = CGRect(x: 100, y: 0, width: 238, height: 220)
+    func check(_ drawn: CGRect?) -> String {
+        LayoutDrift.check(expected: expected, drawn: drawn).map { _ in "drift" } ?? "none"
+    }
+    expect("grid drawn where touches expect it", check(expected), "none")
+    expect("a point of rounding is not drift", check(expected.offsetBy(dx: 1, dy: -1)), "none")
+    expect("grid drawn 68pt to the left", check(expected.offsetBy(dx: -68, dy: 0)), "drift")
+    expect("grid drawn shorter", check(CGRect(x: 100, y: 0, width: 238, height: 190)), "drift")
+    expect("no drawn frame to go by", check(nil), "none")
+    expect("a frame a third the size is not the keys", check(CGRect(x: 100, y: 0, width: 80, height: 70)), "none")
+
+    // The strips were read as 68pt for drawing and 0 for the touch: the
+    // finger on the drawn backspace rail must not be read on the last column.
+    let slid = LayoutDrift.check(expected: expected, drawn: expected.offsetBy(dx: -68, dy: 0))!
+    let onDrawnRail = CGPoint(x: expected.maxX - 68 + 30, y: 110)
+    expect("uncorrected, a finger on the drawn rail reads as a key", expected.contains(onDrawnRail) ? "key" : "rail", "key")
+    expect("corrected, it reads as the rail", expected.contains(slid.corrected(onDrawnRail)) ? "key" : "rail", "rail")
+
+    // Drawn squeezed into 190pt while touches expect 220pt: the bottom row
+    // of the drawn grid is still the bottom row.
+    let squeezed = LayoutDrift.check(expected: expected, drawn: CGRect(x: 100, y: 0, width: 238, height: 190))!
+    let drawnBottomRow = CGPoint(x: 150, y: 190 - 20)
+    let row = Int(squeezed.corrected(drawnBottomRow).y / (220 / 3))
+    expect("a squeezed grid's bottom row stays the bottom row", "\(row)", "2")
+
+    let left = CGRect(x: 0, y: 0, width: 238, height: 220)
+    let right = CGRect(x: 500, y: 0, width: 238, height: 220)
+    expect("a finger on the left half's rail belongs to the left half",
+           LayoutDrift.isNearer(290, to: left, than: right) ? "left" : "right", "left")
+    expect("a finger on the right half belongs to the right half",
+           LayoutDrift.isNearer(520, to: left, than: right) ? "left" : "right", "right")
+}
+
+print("\nGlitch recorder keeps no touches, keys or characters")
+
+do {
+    var log = GlitchLog()
+    expect("an ordinary keystroke saves nothing", "\(log.typed(at: 1.1, header: "h"))", "false")
+    log.suspect("Two contacts on one half", kind: "two contacts", at: 2)
+    expect("a character typed under suspicion is saved", "\(log.typed(at: 2.2, header: "h"))", "true")
+    expect("the glitch is the one sentence about that touch",
+           log.glitches.last ?? "", "Two contacts on one half; it typed a character\n  h")
+    log.suspect("Two contacts on one half", kind: "two contacts", at: 10)
+    log.deleted()
+    expect("backspace going through clears the suspicion", "\(log.typed(at: 10.2, header: "h"))", "false")
+    log.suspect("Two contacts on one half", kind: "two contacts", at: 20)
+    expect("a suspicion goes stale", "\(log.typed(at: 22, header: "h"))", "false")
+    for i in 0..<50 { log.save("glitch \(i)", kind: "kind \(i)", at: 40 + Double(i) * 10, header: "h") }
+    expect("only the last glitches are kept", "\(log.glitches.count)", "\(GlitchLog.glitchLimit)")
+    expect("the same kind of glitch is not saved twice in a moment",
+           "\(log.save("again", kind: "kind 49", at: 531, header: "h"))", "false")
+}
+
+print("\nA finger is read against the keyboard it was aimed at")
+
+do {
+    // "A" is the keyboard as drawn; "B" is what iOS briefly makes of it.
+    var history = AimHistory<String>()
+    history.observe("A", at: 0)
+    expect("nothing changed: the keyboard as it is", history.aimed(live: "A", at: 5), "A")
+    // The view changes as the finger comes down, before anything noticed.
+    expect("changed this instant: the keyboard from before", history.aimed(live: "B", at: 5.01), "A")
+    expect("60ms after the change: still the one from before", history.aimed(live: "B", at: 5.07), "A")
+    expect("it changed back: the same keyboard", history.aimed(live: "A", at: 5.1), "A")
+    expect("and stays that", history.aimed(live: "A", at: 5.5), "A")
+
+    // A change that stays (rotation, a resize) is the keyboard once a thumb
+    // has had time to see it.
+    history.observe("C", at: 10)
+    expect("100ms into a lasting change: the old keyboard", history.aimed(live: "C", at: 10.1), "A")
+    expect("200ms in: the new one", history.aimed(live: "C", at: 10.2), "C")
+
+    // Two quick changes: the last one that was really on screen wins.
+    history.observe("D", at: 20)
+    history.observe("E", at: 20.05)
+    expect("after two quick changes: the last settled keyboard", history.aimed(live: "E", at: 20.1), "C")
+
+    var fresh = AimHistory<String>()
+    expect("the first touch ever: the keyboard as it is", fresh.aimed(live: "A", at: 1), "A")
+}
+
+print("\nTyping that keeps being undone redraws the keyboard")
+
+do {
+    var watch = CorrectionWatch()
+    var redraws: [Bool] = []
+    for i in 0..<3 {
+        let t = 100 + Double(i) * 2
+        watch.typed(at: t)
+        redraws.append(watch.deleted(at: t + 0.4))
+    }
+    expect("three characters each deleted at once", "\(redraws)", "[false, false, true]")
+
+    var slow = CorrectionWatch()
+    var any = false
+    for i in 0..<6 {
+        let t = 100 + Double(i) * 10
+        slow.typed(at: t)
+        any = slow.deleted(at: t + 0.4) || any
+    }
+    expect("the odd typo, spread out, does not", "\(any)", "false")
+
+    var editing = CorrectionWatch()
+    editing.typed(at: 100)
+    var held = false
+    for i in 0..<10 { held = editing.deleted(at: 103 + Double(i) * 0.1) || held }
+    expect("deleting old text does not", "\(held)", "false")
 }
 
 // MARK: Editable diamonds

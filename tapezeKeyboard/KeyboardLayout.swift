@@ -1786,3 +1786,201 @@ struct ChurnGuard {
         isTripped = false
     }
 }
+
+/// A key grid that is on screen somewhere other than where its touches are
+/// being read.
+///
+/// The keys are drawn by SwiftUI and hit-tested from numbers worked out again
+/// for each touch. The two are built from the same inputs, but they have come
+/// apart more than once: a resize SwiftUI had not caught up with, a strip
+/// beside the input view measured differently between two passes. Each time
+/// taps landed on the wrong key until the keyboard was reopened. So every
+/// finger that lands is checked against where the grid under it really is on
+/// screen, and when the two differ the finger is read where the keys are
+/// drawn: what is on screen is what the thumb aimed at.
+struct LayoutDrift: Equatable {
+    /// The grid's frame as touches are about to be read.
+    let expected: CGRect
+    /// The grid's frame as drawn, in the same space.
+    let drawn: CGRect
+
+    /// Differences below this are rounding, not drift.
+    static let tolerance: CGFloat = 1.5
+
+    /// Nil when the grid is drawn where touches expect it, or when `drawn`
+    /// can't be trusted: missing, empty, or so far from the expected size
+    /// that it is a view mid-teardown rather than the keys on screen.
+    static func check(expected: CGRect, drawn: CGRect?) -> LayoutDrift? {
+        guard let drawn,
+              expected.width > 1, expected.height > 1,
+              drawn.minX.isFinite, drawn.minY.isFinite,
+              drawn.width.isFinite, drawn.height.isFinite,
+              drawn.width > expected.width * 0.5, drawn.width < expected.width * 2,
+              drawn.height > expected.height * 0.5, drawn.height < expected.height * 2
+        else { return nil }
+        let off = max(
+            abs(drawn.minX - expected.minX), abs(drawn.minY - expected.minY),
+            abs(drawn.maxX - expected.maxX), abs(drawn.maxY - expected.maxY)
+        )
+        return off > tolerance ? LayoutDrift(expected: expected, drawn: drawn) : nil
+    }
+
+    /// Moves a point on the drawn keys to the same spot of the expected
+    /// layout, so the key under the finger is the key that is hit.
+    func corrected(_ point: CGPoint) -> CGPoint {
+        CGPoint(
+            x: expected.minX + (point.x - drawn.minX) * expected.width / drawn.width,
+            y: expected.minY + (point.y - drawn.minY) * expected.height / drawn.height
+        )
+    }
+
+    /// Of two halves, the one `x` belongs to: the nearer drawn grid.
+    static func isNearer(_ x: CGFloat, to a: CGRect, than b: CGRect) -> Bool {
+        func gap(_ r: CGRect) -> CGFloat { max(r.minX - x, x - r.maxX, 0) }
+        return gap(a) <= gap(b)
+    }
+
+    var summary: String {
+        func f(_ v: CGFloat) -> String { String(format: "%.1f", v) }
+        func r(_ rect: CGRect) -> String { "(\(f(rect.minX)),\(f(rect.minY)) \(f(rect.width))x\(f(rect.height)))" }
+        return "drawn \(r(drawn)) read \(r(expected))"
+    }
+}
+
+/// Saved notes about single touches that went wrong, for the app's report.
+///
+/// It must never amount to a record of what was typed, and key positions
+/// spell text as well as characters do. So there is no log of touches at
+/// all: a glitch is one sentence of geometry about one touch (how far the
+/// keyboard moved, how far the finger moved, what it was read as), with no
+/// key, no character and nothing about the touches around it.
+struct GlitchLog {
+    /// Saved glitches, oldest first.
+    private(set) var glitches: [String] = []
+    /// A touch that may be about to type something it shouldn't, and until
+    /// when that holds.
+    private var suspicion: (reason: String, kind: String, until: TimeInterval)?
+    private var lastSaved: [String: TimeInterval] = [:]
+
+    static let glitchLimit = 20
+    /// The same kind of glitch is saved at most this often.
+    static let repeatInterval: TimeInterval = 3
+
+    init(glitches: [String] = []) {
+        self.glitches = Array(glitches.suffix(Self.glitchLimit))
+    }
+
+    /// The touch described by `reason` is only a glitch if it goes on to
+    /// type a character within `window` seconds rather than delete one.
+    mutating func suspect(_ reason: String, kind: String, at time: TimeInterval, window: TimeInterval = 1) {
+        suspicion = (reason, kind, time + window)
+    }
+
+    /// A character was typed (which one is never passed in). Returns
+    /// whether a suspected touch was saved as a glitch.
+    @discardableResult
+    mutating func typed(at time: TimeInterval, header: String) -> Bool {
+        guard let pending = suspicion, time <= pending.until else {
+            suspicion = nil
+            return false
+        }
+        suspicion = nil
+        return save("\(pending.reason); it typed a character", kind: pending.kind, at: time, header: header)
+    }
+
+    /// Backspace or a word delete went through: nothing wrong was typed.
+    mutating func deleted() {
+        suspicion = nil
+    }
+
+    /// Saves `reason`. False when the same kind of glitch was saved a
+    /// moment ago.
+    @discardableResult
+    mutating func save(_ reason: String, kind: String, at time: TimeInterval, header: String) -> Bool {
+        if let last = lastSaved[kind], time - last >= 0, time - last < Self.repeatInterval { return false }
+        lastSaved[kind] = time
+        glitches.append("\(reason)\n  \(header)")
+        if glitches.count > Self.glitchLimit {
+            glitches.removeFirst(glitches.count - Self.glitchLimit)
+        }
+        return true
+    }
+
+    mutating func clear() {
+        glitches.removeAll()
+        suspicion = nil
+        lastSaved.removeAll()
+    }
+}
+
+/// What was on screen when a finger was aimed, as opposed to what is there
+/// the instant it lands.
+///
+/// A touch is measured inside the keyboard's own view and read against a
+/// layout for that view's size. When iOS moves or resizes the view right as
+/// a finger comes down, the finger is read against a keyboard its owner
+/// never saw: a press on backspace lands on the key beside it. A thumb takes
+/// longer than `reactionTime` to re-aim, so a finger that lands sooner than
+/// that after a change is read against what was there before the change.
+struct AimHistory<Shown: Equatable> {
+    static var reactionTime: TimeInterval { 0.15 }
+
+    private var current: (value: Shown, since: TimeInterval)?
+    /// The last thing that stayed on screen for `reactionTime`.
+    private var stable: Shown?
+
+    /// Records what is on screen now. Called often, so a change is noticed
+    /// near the time it happens.
+    mutating func observe(_ shown: Shown, at time: TimeInterval) {
+        guard let was = current else {
+            current = (shown, time)
+            return
+        }
+        guard was.value != shown else { return }
+        if time - was.since >= Self.reactionTime { stable = was.value }
+        current = (shown, time)
+    }
+
+    /// What a finger landing at `time` was aimed at, given what is there
+    /// now.
+    mutating func aimed(live: Shown, at time: TimeInterval) -> Shown {
+        // What was there before any change this call is the first to see.
+        let before = current.flatMap { time - $0.since >= Self.reactionTime ? $0.value : stable }
+        let changedNow = current.map { $0.value != live } ?? false
+        observe(live, at: time)
+        if changedNow { return before ?? live }
+        guard let now = current, time - now.since < Self.reactionTime else { return live }
+        return stable ?? live
+    }
+}
+
+/// Notices typing that looks like keys being missed: characters deleted
+/// right after they were typed, several times close together. It keeps
+/// times only, never the characters. When it trips, the keyboard measures
+/// itself and draws again, in case what is on screen has gone stale in a way
+/// the other checks can't see.
+struct CorrectionWatch {
+    /// A delete this soon after a character undoes that character.
+    static let quick: TimeInterval = 1.5
+    /// This many undone characters...
+    static let count = 3
+    /// ...within this long looks like missed keys rather than a typo.
+    static let window: TimeInterval = 12
+
+    private var lastTyped: TimeInterval?
+    private var corrections: [TimeInterval] = []
+
+    mutating func typed(at time: TimeInterval) {
+        lastTyped = time
+    }
+
+    /// A character was deleted. True when the keyboard should redraw.
+    mutating func deleted(at time: TimeInterval) -> Bool {
+        defer { lastTyped = nil }
+        guard let typed = lastTyped, time - typed >= 0, time - typed < Self.quick else { return false }
+        corrections = corrections.filter { time - $0 < Self.window } + [time]
+        guard corrections.count >= Self.count else { return false }
+        corrections.removeAll()
+        return true
+    }
+}
