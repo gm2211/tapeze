@@ -963,58 +963,65 @@ for config in splitConfigs {
             let name = "\(config.name), rails \(railOnRight ? "right" : "left"), \(side) half"
             func sim() -> SplitSim { SplitSim(width: config.width, railOnRight: railOnRight, mode: config.mode) }
 
-            // The reported bug: "original" on one half. Reaching for "a" brings
-            // the base of the thumb down on the rail; it is still there when
-            // the thumb lands on "n" for "l", and it touches again as the
-            // thumb curls down. Read as rollovers that typed "in".
-            do {
-                let k = sim()
-                let palm = k.railPoint(onMirror: onMirror)
-                k.tap(1, iKey, onMirror: onMirror)
-                k.tap(2, nKey, onMirror: onMirror)
-                let a = k.keyCentre(aKey, onMirror: onMirror)
-                k.down(3, a)
-                k.down(4, palm)
-                k.up(3, a)
-                let n = k.keyCentre(nKey, onMirror: onMirror)
-                let lStroke = k.path(from: n, degrees: 270, length: k.half)
-                k.down(5, n)
-                k.up(4, palm)
-                k.touch(5, .moved, lStroke[0])
-                k.touch(5, .moved, lStroke[1])
-                k.down(6, palm)
-                for p in lStroke.dropFirst(2).dropLast() { k.touch(5, .moved, p) }
-                k.up(5, lStroke[lStroke.count - 1])
-                k.up(6, palm)
-                expect("\(name): \"inal\" with the palm brushing the rail", k.text, "inal")
-            }
+            // The palm cases are for a rail under the hand, on the half's
+            // outer side, where "original" was reported (the right half,
+            // rail right). A rail on the inner side is the far end of the
+            // thumb's reach: nothing rests there, and a contact on it is the
+            // thumb tip (see the flat-thumb tests below).
+            if railOnRight == onMirror {
+                // The reported bug: "original" on one half. Reaching for "a" brings
+                // the base of the thumb down on the rail; it is still there when
+                // the thumb lands on "n" for "l", and it touches again as the
+                // thumb curls down. Read as rollovers that typed "in".
+                do {
+                    let k = sim()
+                    let palm = k.railPoint(onMirror: onMirror)
+                    k.tap(1, iKey, onMirror: onMirror)
+                    k.tap(2, nKey, onMirror: onMirror)
+                    let a = k.keyCentre(aKey, onMirror: onMirror)
+                    k.down(3, a)
+                    k.down(4, palm)
+                    k.up(3, a)
+                    let n = k.keyCentre(nKey, onMirror: onMirror)
+                    let lStroke = k.path(from: n, degrees: 270, length: k.half)
+                    k.down(5, n)
+                    k.up(4, palm)
+                    k.touch(5, .moved, lStroke[0])
+                    k.touch(5, .moved, lStroke[1])
+                    k.down(6, palm)
+                    for p in lStroke.dropFirst(2).dropLast() { k.touch(5, .moved, p) }
+                    k.up(5, lStroke[lStroke.count - 1])
+                    k.up(6, palm)
+                    expect("\(name): \"inal\" with the palm brushing the rail", k.text, "inal")
+                }
 
-            // The palm lands first, then the thumb: nothing typed is deleted.
-            do {
-                let k = sim()
-                let palm = k.railPoint(onMirror: onMirror)
-                k.tap(1, iKey, onMirror: onMirror)
-                k.tap(2, nKey, onMirror: onMirror)
-                k.down(3, palm)
-                let a = k.keyCentre(aKey, onMirror: onMirror)
-                k.down(4, a)
-                k.up(4, a)
-                k.up(3, palm)
-                k.swipe(5, nKey, degrees: 270, length: k.half, onMirror: onMirror)
-                expect("\(name): palm down before the thumb deletes nothing", k.text, "inal")
-            }
+                // The palm lands first, then the thumb: nothing typed is deleted.
+                do {
+                    let k = sim()
+                    let palm = k.railPoint(onMirror: onMirror)
+                    k.tap(1, iKey, onMirror: onMirror)
+                    k.tap(2, nKey, onMirror: onMirror)
+                    k.down(3, palm)
+                    let a = k.keyCentre(aKey, onMirror: onMirror)
+                    k.down(4, a)
+                    k.up(4, a)
+                    k.up(3, palm)
+                    k.swipe(5, nKey, degrees: 270, length: k.half, onMirror: onMirror)
+                    expect("\(name): palm down before the thumb deletes nothing", k.text, "inal")
+                }
 
-            // The palm lands in the return corner instead of on the rail.
-            do {
-                let k = sim()
-                let railX = onMirror ? k.mirror!.railX : k.primaryRailX
-                let corner = CGPoint(x: railX + k.rail / 2, y: k.gridHeight + 30)
-                let a = k.keyCentre(aKey, onMirror: onMirror)
-                k.down(1, a)
-                k.down(2, corner)
-                k.up(1, a)
-                k.up(2, corner)
-                expect("\(name): palm on the return corner adds no newline", k.text, "a")
+                // The palm lands in the return corner instead of on the rail.
+                do {
+                    let k = sim()
+                    let railX = onMirror ? k.mirror!.railX : k.primaryRailX
+                    let corner = CGPoint(x: railX + k.rail / 2, y: k.gridHeight + 30)
+                    let a = k.keyCentre(aKey, onMirror: onMirror)
+                    k.down(1, a)
+                    k.down(2, corner)
+                    k.up(1, a)
+                    k.up(2, corner)
+                    expect("\(name): palm on the return corner adds no newline", k.text, "a")
+                }
             }
 
             // Backspace and return still work on their own.
