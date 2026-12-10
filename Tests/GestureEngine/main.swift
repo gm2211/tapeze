@@ -286,6 +286,51 @@ let outAndBackRight = (1...12).map { CGPoint(x: CGFloat($0) * 4, y: 0) } + (0...
 expect("globe swipe right and back left toggles split", globeStroke(outAndBackRight), "globeBackAndForth")
 expect("straight globe swipe left is not the split toggle", globeStroke((1...12).map { CGPoint(x: -CGFloat($0) * 4, y: 0) }), "globeSwipeLeft")
 
+print("a circle on the globe flips the keyboard either way round")
+// Thumb circles rarely close: they overshoot past a full turn, lift short of
+// one, come out as ovals and drift. Each is drawn both ways round from eight
+// starting points.
+func globeRing(clockwise: Bool, startAngle: Double, turns: Double, rx: CGFloat, ry: CGFloat, drift: CGPoint = .zero) -> [CGPoint] {
+    let n = Int(36 * turns)
+    return (1...n).map { i in
+        let a = startAngle + (clockwise ? 1 : -1) * 2 * .pi * Double(i) / 36
+        let f = CGFloat(i) / CGFloat(n)
+        return CGPoint(
+            x: rx * CGFloat(cos(a)) - rx * CGFloat(cos(startAngle)) + drift.x * f,
+            y: ry * CGFloat(sin(a)) - ry * CGFloat(sin(startAngle)) + drift.y * f
+        )
+    }
+}
+for (label, turns, rx, ry, drift) in [
+    ("a full ring", 1.0, CGFloat(20), CGFloat(20), CGPoint.zero),
+    ("a small ring", 1.0, 12, 12, .zero),
+    ("a ring that overshoots", 1.3, 30, 30, .zero),
+    ("a ring and a half", 1.5, 25, 25, .zero),
+    ("a ring lifted short", 0.85, 20, 20, .zero),
+    ("a wide oval", 1.15, 35, 18, .zero),
+    ("a tall oval", 1.15, 15, 30, .zero),
+    ("a ring that drifts", 1.1, 22, 22, CGPoint(x: 12, y: -10)),
+] {
+    var misses: [String] = []
+    for clockwise in [true, false] {
+        for k in 0..<8 {
+            let path = globeRing(clockwise: clockwise, startAngle: Double(k) * .pi / 4, turns: turns, rx: rx, ry: ry, drift: drift)
+            let result = globeStroke(path)
+            if result != "globeCircle" { misses.append("\(clockwise ? "cw" : "ccw") from \(k * 45)°: \(result)") }
+        }
+    }
+    expect("\(label) flips the keyboard both ways round", misses.joined(separator: "; "), "")
+}
+let curvedSwipeUp = (1...16).map { i -> CGPoint in
+    let t = CGFloat(i) / 16
+    return CGPoint(x: 15 * sin(.pi * t), y: -50 * t)
+}
+expect("a swipe up that bows is still a resize", globeStroke(curvedSwipeUp), "globeSwipeUp")
+let roundedOutAndBack = (1...12).map { CGPoint(x: -CGFloat($0) * 4, y: 0) }
+    + (1...6).map { i in CGPoint(x: -48 - 6 * sin(.pi * CGFloat(i) / 6), y: -6 + 6 * cos(.pi * CGFloat(i) / 6)) }
+    + (0...11).reversed().map { CGPoint(x: -CGFloat($0) * 4, y: -12) }
+expect("an out-and-back with a rounded turn still toggles split", globeStroke(roundedOutAndBack), "globeBackAndForth")
+
 print("resizing takes a deliberate swipe from the diamond itself")
 func diamondStroke(from offset: CGPoint, dy: CGFloat, resize: Bool = false) -> GestureResult {
     let engine = makeEngine()
