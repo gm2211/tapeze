@@ -188,5 +188,22 @@ do {
           "anything else points to the app")
 }
 
+do {
+    // New words fade in; words that stay keep their time.
+    let t0 = Date(timeIntervalSince1970: 0)
+    let t1 = t0.addingTimeInterval(1)
+    var fades = WordFades()
+    fades.update(to: "hello there", now: t0)
+    fades.update(to: "Hello, there my friend", now: t1)
+    equal(fades.words.map(\.text), ["Hello,", "there", "my", "friend"], "caption shows the latest spelling")
+    equal(fades.words.map(\.appeared), [t0, t0, t1, t1], "only the new words restart their fade")
+    fades.update(to: "Hello, their my friend", now: t1.addingTimeInterval(1))
+    equal(fades.words[1].appeared, t1.addingTimeInterval(1), "a revised word fades in again")
+    equal(fades.words[2].appeared, t1.addingTimeInterval(1), "and so do the words after it")
+    let word = fades.words[0]
+    check(word.opacity(at: word.appeared) < 0.2, "a new word starts faint")
+    check(word.opacity(at: word.appeared.addingTimeInterval(WordFades.Word.fadeDuration)) > 0.999, "and is solid once faded in")
+}
+
 print("\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

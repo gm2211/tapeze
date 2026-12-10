@@ -221,3 +221,44 @@ struct DictationEditBuffer: Equatable {
         return index
     }
 }
+
+/// The words of the dictation caption and when each first showed up.
+///
+/// A word that stays the same keeps its time, so only new or revised words
+/// fade in; the recognizer changing "there" to "their" fades in "their".
+struct WordFades {
+    struct Word {
+        let text: String
+        let appeared: Date
+
+        /// How long a new word takes to fade in.
+        static let fadeDuration: TimeInterval = 0.35
+
+        func opacity(at date: Date) -> Double {
+            let progress = min(max(date.timeIntervalSince(appeared) / Self.fadeDuration, 0), 1)
+            // Ease out: quick to show, gentle at the end.
+            let eased = 1 - (1 - progress) * (1 - progress)
+            return 0.15 + 0.85 * eased
+        }
+    }
+
+    private(set) var words: [Word] = []
+
+    mutating func update(to transcript: String, now: Date) {
+        let texts = transcript.split(separator: " ").map(String.init)
+        var kept = 0
+        while kept < min(words.count, texts.count), Self.sameWord(words[kept].text, texts[kept]) { kept += 1 }
+        // Keep the original time, but show the new spelling ("hello" →
+        // "Hello," shouldn't flash).
+        let unchanged = (0..<kept).map { Word(text: texts[$0], appeared: words[$0].appeared) }
+        words = unchanged + texts.dropFirst(kept).map { Word(text: $0, appeared: now) }
+    }
+
+    /// Same word, ignoring case and punctuation.
+    static func sameWord(_ a: String, _ b: String) -> Bool {
+        func bare(_ word: String) -> String {
+            word.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.symbols))
+        }
+        return bare(a) == bare(b)
+    }
+}

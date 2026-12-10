@@ -3,7 +3,11 @@ import SwiftUI
 /// What the keyboard shows while dictating.
 final class DictationOverlayModel: ObservableObject {
     @Published var isVisible = false
-    @Published var transcript = ""
+    @Published var transcript = "" {
+        didSet { wordFades.update(to: transcript, now: Date()) }
+    }
+    /// When each word of `transcript` showed up, so new words fade in.
+    private(set) var wordFades = WordFades()
     /// Recent input levels, oldest first, for the waveform.
     @Published var levels: [CGFloat] = Array(repeating: 0, count: DictationOverlayModel.barCount)
     @Published var isWaitingForMic = false
@@ -106,7 +110,11 @@ struct DictationOverlayView: View {
                         }
                     } else {
                         HStack(spacing: 10) {
-                            Text(captionText)
+                            // Redrawn each frame so new words fade in as
+                            // they arrive, instead of popping in.
+                            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: model.transcript.isEmpty)) { context in
+                                Text(caption(at: context.date))
+                            }
                                 .font(.system(size: 15))
                                 .foregroundColor(model.transcript.isEmpty ? .secondary : .primary)
                                 .lineLimit(1)
@@ -168,9 +176,17 @@ struct DictationOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var captionText: String {
-        if model.isWaitingForMic { return "Starting the mic…" }
-        return model.transcript.isEmpty ? "Listening…" : model.transcript
+    private func caption(at date: Date) -> AttributedString {
+        if model.isWaitingForMic { return AttributedString("Starting the mic…") }
+        if model.transcript.isEmpty { return AttributedString("Listening…") }
+        var caption = AttributedString()
+        for (index, word) in model.wordFades.words.enumerated() {
+            if index > 0 { caption += AttributedString(" ") }
+            var run = AttributedString(word.text)
+            run.foregroundColor = Color.primary.opacity(word.opacity(at: date))
+            caption += run
+        }
+        return caption
     }
 }
 
