@@ -7,7 +7,7 @@ import WebKit
 ///
 /// A keyboard extension's own audio engine gets shut off by the host app, so
 /// the microphone is read through `getUserMedia` in a hidden web view instead:
-/// WebKit records in its own processes and hands 16 kHz PCM back here.
+/// WebKit records in its own processes and hands raw PCM back here.
 ///
 /// Recognition uses iOS 26's `SpeechAnalyzer` + `SpeechTranscriber` when its
 /// model is installed for the current language: it's Apple's newer model and
@@ -43,17 +43,18 @@ final class InKeyboardDictation {
     private var endReason: String?
     private var transcript = ""
     private(set) var isActive = false
-    /// Set once the iOS 26 transcriber is known to work for this language.
-    private var analyzerReady = false
-    private let audioFormat = AVAudioFormat(
-        commonFormat: .pcmFormatInt16,
-        sampleRate: WebAudioCapture.sampleRate,
-        channels: 1,
-        interleaved: true
-    )!
+    /// Whether the iOS 26 transcriber works for this language: nil until
+    /// checked.
+    private var analyzerReady: Bool?
+    /// The format of the audio the web view sends, set when capture starts.
+    private var audioFormat = InKeyboardDictation.format(sampleRate: WebAudioCapture.defaultSampleRate)
+
+    private static func format(sampleRate: Double) -> AVAudioFormat {
+        AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true)!
+    }
 
     init() {
-        capture.onStarted = { [weak self] in self?.captureStarted() }
+        capture.onStarted = { [weak self] rate in self?.captureStarted(sampleRate: rate) }
         capture.onAudio = { [weak self] data, rms in self?.append(data, rms: rms) }
         capture.onEnded = { [weak self] reason in self?.captureEnded(reason: reason) }
     }
@@ -78,7 +79,7 @@ final class InKeyboardDictation {
             // SpeechModel is not main-actor code, so its daemon calls run
             // off the main thread while this waits.
             let ready = await SpeechModel.isInstalled()
-            self?.analyzerReady = ready
+            if self?.analyzerReady == nil { self?.analyzerReady = ready }
         }
     }
 
@@ -127,11 +128,7 @@ final class InKeyboardDictation {
         isActive = true
         hasAudio = false
         endReason = nil
-        guard startEngine() else {
-            isActive = false
-            onEnded?("speech: recognition isn't available for this language")
-            return
-        }
+        startEngine()
         capture.start()
     }
 
@@ -143,19 +140,20 @@ final class InKeyboardDictation {
         guard isActive, let old = engine else { return }
         // Its later results are ignored: they no longer match `engine`.
         old.finish()
-        if !startEngine() { end() }
+        startEngine()
     }
 
     /// Starts a recognizer for the next phrase. Audio keeps flowing to
     /// whichever engine is current.
-    private func startEngine() -> Bool {
-        let engine: SpeechEngine
-        if #available(iOS 26.0, *), analyzerReady {
-            engine = AnalyzerEngine()
-        } else if let legacy = LegacyEngine() {
-            engine = legacy
-        } else {
-            return false
+    ///
+    /// The recognizer is picked once it's known whether iOS 26's model is
+    /// installed; audio waits in the meantime. Picking straight away meant a
+    /// mic tap in the first second or two after the keyboard came up (when
+    /// iOS often starts a fresh keyboard) got the older, less accurate
+    /// recognizer.
+    private func startEngine() {
+        let engine = ChoosingEngine { [weak self] in
+            await self?.chooseEngine()
         }
         self.engine = engine
         transcript = ""
@@ -168,7 +166,7 @@ final class InKeyboardDictation {
             onFinished: { [weak self, weak engine] failure in
                 guard let self, let engine, self.engine === engine else { return }
                 if let failure, self.transcript.isEmpty { self.endReason = failure }
-                if failure != nil, engine is AnalyzerEngineMarker {
+                if failure != nil, engine.chosen is AnalyzerEngineMarker {
                     // Don't keep trying a transcriber that failed; the next
                     // session uses SFSpeechRecognizer.
                     self.analyzerReady = false
@@ -176,7 +174,40 @@ final class InKeyboardDictation {
                 self.end()
             }
         )
-        return true
+    }
+
+    /// The best recognizer available now. Waits up to a moment and a half
+    /// for the model check; if the speech daemons are slower than that, this
+    /// phrase uses `SFSpeechRecognizer` and the next one gets the answer.
+    private func chooseEngine() async -> SpeechEngine? {
+        if #available(iOS 26.0, *) {
+            if analyzerReady == nil {
+                speechModelCheckStarted = true
+                if let ready = await speechModelInstalled(within: 1.5) { analyzerReady = ready }
+            }
+            if analyzerReady == true { return AnalyzerEngine() }
+        }
+        return LegacyEngine()
+    }
+
+    /// Whether the iOS 26 model is installed, or nil if finding out takes
+    /// longer than `seconds`. The check carries on and records its answer
+    /// when it does come.
+    @available(iOS 26.0, *)
+    private func speechModelInstalled(within seconds: Double) async -> Bool? {
+        let race = FirstAnswer<Bool?>()
+        return await withCheckedContinuation { continuation in
+            race.continuation = continuation
+            Task { @MainActor [weak self] in
+                let ready = await SpeechModel.isInstalled()
+                if self?.analyzerReady == nil { self?.analyzerReady = ready }
+                race.answer(ready)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                race.answer(nil)
+            }
+        }
     }
 
     /// Stops listening and keeps what was heard.
@@ -209,7 +240,10 @@ final class InKeyboardDictation {
 
     // MARK: Private
 
-    private func captureStarted() {
+    private func captureStarted(sampleRate: Double) {
+        if audioFormat.sampleRate != sampleRate {
+            audioFormat = Self.format(sampleRate: sampleRate)
+        }
         onStarted?()
     }
 
@@ -280,6 +314,75 @@ private protocol SpeechEngine: AnyObject {
 
 /// Lets non-availability-gated code ask "is this the iOS 26 engine?".
 private protocol AnalyzerEngineMarker {}
+
+/// Resumes a continuation with whichever answer comes first.
+@MainActor
+private final class FirstAnswer<Value> {
+    var continuation: CheckedContinuation<Value, Never>?
+
+    func answer(_ value: Value) {
+        continuation?.resume(returning: value)
+        continuation = nil
+    }
+}
+
+/// Holds audio until `choose` picks the real engine, then hands over to it.
+@MainActor
+private final class ChoosingEngine: SpeechEngine {
+    private let choose: () async -> SpeechEngine?
+    /// The engine in use, once picked.
+    private(set) var chosen: SpeechEngine?
+    private var pending: [AVAudioPCMBuffer] = []
+    private var finishRequested = false
+    private var cancelled = false
+    /// About 30 s of audio at 48 kHz in 1024-frame chunks; a safety cap.
+    private static let maxPending = 1_500
+
+    init(choose: @escaping () async -> SpeechEngine?) {
+        self.choose = choose
+    }
+
+    func start(onText: @escaping (String) -> Void, onFinished: @escaping (String?) -> Void) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let engine = await self.choose()
+            guard !self.cancelled else { return }
+            guard let engine else {
+                self.pending = []
+                onFinished("speech: recognition isn't available for this language")
+                return
+            }
+            self.chosen = engine
+            engine.start(onText: onText, onFinished: onFinished)
+            let pending = self.pending
+            self.pending = []
+            pending.forEach { engine.append($0) }
+            if self.finishRequested { engine.finish() }
+        }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        if let chosen {
+            chosen.append(buffer)
+        } else if !finishRequested, !cancelled, pending.count < Self.maxPending {
+            pending.append(buffer)
+        }
+    }
+
+    func finish() {
+        if let chosen {
+            chosen.finish()
+        } else {
+            finishRequested = true
+        }
+    }
+
+    func cancel() {
+        cancelled = true
+        pending = []
+        chosen?.cancel()
+    }
+}
 
 private func describe(_ error: Error) -> String {
     let ns = error as NSError
@@ -468,16 +571,19 @@ private final class AnalyzerEngine: SpeechEngine, AnalyzerEngineMarker {
 
 /// Reads the microphone through `getUserMedia` in a hidden `WKWebView`. WebKit
 /// records in its own processes, which the host app can't shut off the way it
-/// does a keyboard's `AVAudioEngine`. Emits 16 kHz mono Int16 PCM.
+/// does a keyboard's `AVAudioEngine`. Emits mono Int16 PCM at the audio
+/// context's rate (usually 48 kHz), which `onStarted` reports.
 ///
 /// Adapted from WebAudioCapture in stephancill/ios-keyboard-dictation,
 /// Copyright (c) 2026 Stephan Cilliers, MIT License.
 @MainActor
 final class WebAudioCapture: NSObject {
-    static let sampleRate: Double = 16_000
+    /// What to assume if the page doesn't say.
+    static let defaultSampleRate: Double = 48_000
     private static let baseURL = URL(string: "https://tapeze-dictation.invalid/")
 
-    var onStarted: (() -> Void)?
+    /// Capture is running, at this sample rate.
+    var onStarted: ((Double) -> Void)?
     var onAudio: ((Data, Float) -> Void)?
     var onEnded: ((String) -> Void)?
 
@@ -610,7 +716,8 @@ final class WebAudioCapture: NSObject {
                 begin()
             }
         case "started":
-            onStarted?()
+            let rate = (message["sampleRate"] as? NSNumber)?.doubleValue ?? 0
+            onStarted?(rate > 0 ? rate : Self.defaultSampleRate)
         case "audio":
             guard isCapturing,
                   let base64 = message["data"] as? String,
@@ -625,7 +732,6 @@ final class WebAudioCapture: NSObject {
 
     private static let page = """
     <!doctype html><html><body><script>
-    const targetRate = \(Int(sampleRate));
     const post = message => window.webkit.messageHandlers.capture.postMessage(message);
     const encode = samples => {
       const bytes = new Uint8Array(samples.buffer, 0, samples.length * 2);
@@ -657,7 +763,11 @@ final class WebAudioCapture: NSObject {
       try {
         try { if (audioSession) audioSession.type = 'play-and-record'; } catch (_) {}
         stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          // Raw mic audio. The call-style processing (echo cancelling,
+          // noise suppression, gain riding) smears consonants and pumps the
+          // level, which the recognizer hears as different words. The app's
+          // own mic uses AVAudioSession's .measurement mode for the same reason.
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         });
         if (stopping) { stream.getTracks().forEach(track => track.stop()); return; }
         const track = stream.getAudioTracks()[0];
@@ -677,21 +787,20 @@ final class WebAudioCapture: NSObject {
         lastHeartbeat = performance.now();
         // If the keyboard goes away without saying so, let go of the mic.
         watchdog = setInterval(() => { if (performance.now() - lastHeartbeat > 3000) interrupted('native-heartbeat-expired'); }, 500);
-        const step = context.sampleRate / targetRate;
-        let position = 0, sum = 0, count = 0;
+        // Audio goes out at the context's own rate. Resampling here used to
+        // average every ~3 samples, a filter that lets 8-16 kHz hiss fold
+        // back into the 0-8 kHz band where s, f, t and th live. Native code
+        // resamples with AVAudioConverter, which filters properly.
         processor.onaudioprocess = event => {
           const input = event.inputBuffer.getChannelData(0);
-          const output = new Int16Array(Math.ceil(input.length / step) + 1);
-          let written = 0, energy = 0;
-          for (const sample of input) {
-            energy += sample * sample; sum += sample; count += 1; position += 1;
-            if (position >= step) {
-              position -= step;
-              output[written++] = Math.max(-1, Math.min(1, sum / count)) * 32767;
-              sum = 0; count = 0;
-            }
+          const output = new Int16Array(input.length);
+          let energy = 0;
+          for (let i = 0; i < input.length; i++) {
+            const sample = input[i];
+            energy += sample * sample;
+            output[i] = Math.max(-1, Math.min(1, sample)) * 32767;
           }
-          if (written > 0) post({ type: 'audio', data: encode(output.subarray(0, written)), rms: Math.sqrt(energy / input.length) });
+          if (input.length > 0) post({ type: 'audio', data: encode(output), rms: Math.sqrt(energy / input.length) });
         };
         post({ type: 'started', sampleRate: context.sampleRate });
       } catch (error) {

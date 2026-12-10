@@ -133,9 +133,9 @@ enum SpeechModel {
         SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
-            // fastResults trades a little accuracy for lower latency, so
-            // words show up while you're still speaking.
-            reportingOptions: [.volatileResults, .fastResults],
+            // Not .fastResults: it trades accuracy for latency, and
+            // volatile results already show words while you're speaking.
+            reportingOptions: [.volatileResults],
             attributeOptions: []
         )
     }
