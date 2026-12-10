@@ -510,21 +510,42 @@ private final class AnalyzerEngine: SpeechEngine, AnalyzerEngineMarker {
     private var finalized = ""
     private var volatile = ""
     private var isDone = false
+    private let startedAt = Date()
+    /// Looked up once per keyboard process.
+    private static var locale: Locale?
+    private static var format: AVAudioFormat?
 
     func start(onText: @escaping (String) -> Void, onFinished: @escaping (String?) -> Void) {
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
         input = continuation
         resultsTask = Task { @MainActor [weak self] in
-            guard let locale = await SpeechModel.locale() else {
+            // The locale and format lookups ask system daemons; every phrase
+            // (and every pause recovery) used to repeat them.
+            let cachedLocale = Self.locale
+            let resolvedLocale: Locale?
+            if let cachedLocale { resolvedLocale = cachedLocale } else { resolvedLocale = await SpeechModel.locale() }
+            guard let locale = resolvedLocale else {
                 self?.fail("speech: no transcriber for \(Locale.current.identifier)", onFinished)
                 return
             }
+            Self.locale = locale
             let transcriber = SpeechModel.makeTranscriber(locale: locale)
-            let analyzer = SpeechAnalyzer(modules: [transcriber])
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+            // Keep the model loaded for a while after this phrase, so the
+            // next phrase or the next mic tap doesn't load it again.
+            let analyzer = SpeechAnalyzer(
+                modules: [transcriber],
+                options: SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .lingering)
+            )
+            let cachedFormat = Self.format
+            let resolvedFormat: AVAudioFormat?
+            if let cachedFormat { resolvedFormat = cachedFormat } else {
+                resolvedFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            }
+            guard let format = resolvedFormat else {
                 self?.fail("speech: no audio format for the transcriber", onFinished)
                 return
             }
+            Self.format = format
             guard let self, !self.isDone else { return }
             self.analyzer = analyzer
             self.targetFormat = format
@@ -532,8 +553,16 @@ private final class AnalyzerEngine: SpeechEngine, AnalyzerEngineMarker {
             self.pending = []
             pending.forEach { self.feed($0) }
             do {
+                // Load the model now rather than on the first audio, which
+                // is Apple's advice for a quicker first result.
+                try? await analyzer.prepareToAnalyze(in: format)
                 try await analyzer.start(inputSequence: stream)
+                var firstResult = true
                 for try await result in transcriber.results {
+                    if firstResult {
+                        firstResult = false
+                        NSLog("Tapeze dictation: first words %.2f s after the recognizer started", Date().timeIntervalSince(self.startedAt))
+                    }
                     let text = String(result.text.characters).trimmingCharacters(in: .whitespaces)
                     if result.isFinal {
                         self.finalized = TranscriptAccumulator.join(self.finalized, text)

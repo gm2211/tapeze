@@ -133,9 +133,10 @@ enum SpeechModel {
         SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
-            // Not .fastResults: it trades accuracy for latency, and
-            // volatile results already show words while you're speaking.
-            reportingOptions: [.volatileResults],
+            // Apple's progressiveTranscription preset, "for immediate
+            // transcription of live audio". Build 112 dropped .fastResults
+            // for accuracy, and words then lagged well behind speech.
+            reportingOptions: [.volatileResults, .fastResults],
             attributeOptions: []
         )
     }
