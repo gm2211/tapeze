@@ -326,9 +326,13 @@ let curvedSwipeUp = (1...16).map { i -> CGPoint in
     return CGPoint(x: 15 * sin(.pi * t), y: -50 * t)
 }
 expect("a swipe up that bows is still a resize", globeStroke(curvedSwipeUp), "globeSwipeUp")
-let roundedOutAndBack = (1...12).map { CGPoint(x: -CGFloat($0) * 4, y: 0) }
-    + (1...6).map { i in CGPoint(x: -48 - 6 * sin(.pi * CGFloat(i) / 6), y: -6 + 6 * cos(.pi * CGFloat(i) / 6)) }
-    + (0...11).reversed().map { CGPoint(x: -CGFloat($0) * 4, y: -12) }
+let outLeg: [CGPoint] = (1...12).map { CGPoint(x: -CGFloat($0) * 4, y: 0) }
+let roundedTurn: [CGPoint] = (1...6).map { (i: Int) -> CGPoint in
+    let a = CGFloat.pi * CGFloat(i) / 6
+    return CGPoint(x: -48 - 6 * sin(a), y: -6 + 6 * cos(a))
+}
+let backLeg: [CGPoint] = (0...11).reversed().map { CGPoint(x: -CGFloat($0) * 4, y: -12) }
+let roundedOutAndBack: [CGPoint] = outLeg + roundedTurn + backLeg
 expect("an out-and-back with a rounded turn still toggles split", globeStroke(roundedOutAndBack), "globeBackAndForth")
 
 print("resizing takes a deliberate swipe from the diamond itself")
