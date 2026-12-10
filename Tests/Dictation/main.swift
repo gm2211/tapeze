@@ -185,7 +185,9 @@ do {
     check(DictationText.friendlyFailure("speech: kAFAssistantErrorDomain 1110 No speech detected").contains("Didn't catch"),
           "no speech says it heard nothing")
     check(DictationText.friendlyFailure("start failed: NotAllowedError").contains("Tapeze app"),
-          "anything else points to the app")
+          "a blocked mic points to the app for permission")
+    check(DictationText.friendlyFailure("capture ended: something odd").contains("Tap the mic"),
+          "anything else says to try again")
 }
 
 do {
