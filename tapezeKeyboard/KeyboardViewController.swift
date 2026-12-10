@@ -720,10 +720,16 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// Opens the system keyboard menu over the tapped globe. The finger is
-    /// already up, so the event carries no touch for the anchor view; iOS
-    /// reads that as a touch beginning and opens the menu 200 ms later,
-    /// where it stays for the next tap to pick a keyboard.
+    /// Opens the system keyboard menu over the tapped globe, where it stays
+    /// for the next tap to pick a keyboard.
+    ///
+    /// `handleInputModeList` is built for a globe's own touches: a touch
+    /// beginning arms a 200 ms timer that opens the menu, and a quick lift
+    /// inside the view calls `advanceToNextInputMode`, the crashing path.
+    /// The real finger is already up and belongs to the touch surface, so
+    /// hand it a stand-in touch that has just begun on the anchor. It needs
+    /// a real timestamp: the host ignores a menu request stamped 0, which
+    /// is what an event with no touch gives.
     private func showInputModeMenu() {
         let anchor = inputModeMenuAnchor
         let side: CGFloat = 44
@@ -732,7 +738,7 @@ class KeyboardViewController: UIInputViewController {
             center = surface.convert(point, to: view)
         }
         anchor.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
-        handleInputModeList(from: anchor, with: UIEvent())
+        handleInputModeList(from: anchor, with: MenuTouchEvent(anchor: anchor))
     }
 
     /// Hands over to the next keyboard, freezing our size first.
@@ -1422,5 +1428,60 @@ class KeyboardViewController: UIInputViewController {
         @unknown default:
             return .sentences
         }
+    }
+}
+
+// MARK: - Opening the keyboard menu
+
+/// A touch that has just begun at the centre of `anchor`, for
+/// `handleInputModeList(from:with:)`, which reads only its phase, timestamp
+/// and location.
+private final class MenuTouch: UITouch {
+    private weak var anchor: UIView?
+    private let time = ProcessInfo.processInfo.systemUptime
+
+    init(anchor: UIView) {
+        self.anchor = anchor
+        super.init()
+    }
+
+    override var phase: UITouch.Phase { .began }
+    override var timestamp: TimeInterval { time }
+    override var view: UIView? { anchor }
+    override var window: UIWindow? { anchor?.window }
+    override var tapCount: Int { 1 }
+
+    override func location(in view: UIView?) -> CGPoint {
+        guard let anchor else { return .zero }
+        let center = CGPoint(x: anchor.bounds.midX, y: anchor.bounds.midY)
+        return anchor.convert(center, to: view)
+    }
+
+    override func previousLocation(in view: UIView?) -> CGPoint {
+        location(in: view)
+    }
+}
+
+/// An event carrying one `MenuTouch` on the anchor view.
+private final class MenuTouchEvent: UIEvent {
+    private weak var anchor: UIView?
+    private let touch: MenuTouch
+
+    init(anchor: UIView) {
+        self.anchor = anchor
+        touch = MenuTouch(anchor: anchor)
+        super.init()
+    }
+
+    override var type: UIEvent.EventType { .touches }
+    override var timestamp: TimeInterval { touch.timestamp }
+    override var allTouches: Set<UITouch>? { [touch] }
+
+    override func touches(for view: UIView) -> Set<UITouch>? {
+        view === anchor ? [touch] : nil
+    }
+
+    override func touches(for window: UIWindow) -> Set<UITouch>? {
+        window === anchor?.window ? [touch] : nil
     }
 }
