@@ -6,7 +6,7 @@ struct ContentView: View {
     @Binding var isEditingToolColumn: Bool
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(KeyboardState.showGestureTrailDefaultsKey, store: KeyboardState.settingsDefaults) private var showGestureTrail = true
-    @AppStorage(KeyboardState.showTouchDebugDefaultsKey, store: KeyboardState.settingsDefaults) private var showTouchDebug = false
+    @AppStorage(GlitchRecorder.enabledDefaultsKey, store: KeyboardState.settingsDefaults) private var recordGlitches = false
     @AppStorage(KeyboardState.dictationGrowsKeyboardDefaultsKey, store: KeyboardState.settingsDefaults) private var dictationGrowsKeyboard = true
     @AppStorage(KeyboardState.keyCornerRadiusDefaultsKey, store: KeyboardState.settingsDefaults) private var keyCornerRadius = Double(KeyboardState.defaultKeyCornerRadius)
     @AppStorage(KeyboardState.themeDefaultsKey, store: KeyboardState.settingsDefaults) private var selectedThemeID = KeyboardTheme.tapeze.id
@@ -284,11 +284,14 @@ struct ContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Toggle("Show touch debug overlay", isOn: $showTouchDebug)
+                Toggle("Record typing glitches", isOn: $recordGlitches)
                     .font(.subheadline)
-                Text("Outlines the tap targets and marks each touch, to diagnose taps landing on the wrong key.")
+                Text("Invisible while you type, and it never records keys or text. When one touch goes wrong (the keyboard moved under your finger, say) it saves a sentence about that touch: how far things moved and what it was read as. Share report opens the share sheet, so you can read it, then copy or send it.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                if recordGlitches {
+                    GlitchReportRow()
+                }
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -1518,5 +1521,35 @@ struct ToolColumnSettingsView: View {
                   first.properties.isEmoji else { return nil }
             return String(character)
         }
+    }
+}
+
+/// Shares or clears what the keyboard's glitch recorder has saved.
+private struct GlitchReportRow: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var count = 0
+    @State private var report = ""
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ShareLink(item: report) {
+                Label("Share report (\(count))", systemImage: "square.and.arrow.up")
+            }
+            Button("Clear", role: .destructive) {
+                GlitchRecorder.clearStored()
+                reload()
+            }
+        }
+        .font(.subheadline)
+        .padding(.top, 4)
+        .onAppear(perform: reload)
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { reload() }
+        }
+    }
+
+    private func reload() {
+        count = GlitchRecorder.storedGlitches().count
+        report = GlitchRecorder.report()
     }
 }
