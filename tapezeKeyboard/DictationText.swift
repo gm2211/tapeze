@@ -230,14 +230,18 @@ struct DictationEditBuffer: Equatable {
 /// edge of the text is a gradient rather than a hard line.
 ///
 /// A word that stays the same keeps its timing, so only new or revised words
-/// fade in; the recognizer changing "there" to "their" fades in "their".
+/// fade in, and a revised word retypes only from its first changed letter:
+/// the recognizer changing "there" to "their" types out "ir".
 struct WordFades {
     struct Word {
         let text: String
-        /// When the first letter starts to fade in.
+        /// When the first fading letter starts to fade in.
         let appeared: Date
         /// Delay between one letter starting and the next.
         let stagger: TimeInterval
+        /// Letters before this are already solid: a revised word keeps the
+        /// part that didn't change ("office" → "offices." types only "s.").
+        var solidPrefix: Int = 0
 
         /// How long one letter takes to go from clear to solid. Several
         /// letters' fades overlap, which is what makes the edge soft.
@@ -245,16 +249,20 @@ struct WordFades {
 
         /// When the letter at `index` starts to fade in.
         func start(ofLetter index: Int) -> Date {
-            appeared.addingTimeInterval(Double(index) * stagger)
+            appeared.addingTimeInterval(Double(max(index - solidPrefix, 0)) * stagger)
         }
 
         /// When every letter, and the space after the word, has started.
         var sweepEnd: Date { start(ofLetter: text.count + 1) }
 
         /// When the last letter is solid.
-        var settled: Date { start(ofLetter: max(text.count - 1, 0)).addingTimeInterval(Self.fadeDuration) }
+        var settled: Date {
+            if solidPrefix >= text.count { return appeared }
+            return start(ofLetter: text.count - 1).addingTimeInterval(Self.fadeDuration)
+        }
 
         func opacity(ofLetter index: Int, at date: Date) -> Double {
+            if index < solidPrefix { return 1 }
             let progress = min(max(date.timeIntervalSince(start(ofLetter: index)) / Self.fadeDuration, 0), 1)
             // Smoothstep: eases in and out, so neither end of the sweep has
             // a visible edge.
@@ -276,35 +284,49 @@ struct WordFades {
 
     /// True once every letter is solid, so the caption can stop redrawing.
     func isSettled(at date: Date) -> Bool {
-        guard let last = words.last else { return true }
-        return date >= last.settled
+        words.allSatisfy { date >= $0.settled }
     }
 
     mutating func update(to transcript: String, now: Date) {
         let texts = transcript.split(separator: " ").map(String.init)
-        var kept = 0
-        while kept < min(words.count, texts.count), Self.sameWord(words[kept].text, texts[kept]) { kept += 1 }
-        // Keep the original timing, but show the new spelling ("hello" →
-        // "Hello," shouldn't flash).
-        var result = (0..<kept).map { Word(text: texts[$0], appeared: words[$0].appeared, stagger: words[$0].stagger) }
-        let fresh = texts.dropFirst(kept)
-        guard !fresh.isEmpty else {
-            words = result
+        let old = words
+        // Each word either keeps its timing (same word in the same place,
+        // shown with the latest spelling so "hello" → "Hello," doesn't
+        // flash) or needs typing out, from its first changed letter.
+        var result: [Word?] = []
+        var pending: [(index: Int, solid: Int)] = []
+        for (index, text) in texts.enumerated() {
+            if index < old.count, Self.sameWord(old[index].text, text) {
+                let kept = old[index]
+                result.append(Word(text: text, appeared: kept.appeared, stagger: kept.stagger,
+                                   solidPrefix: min(kept.solidPrefix, text.count)))
+            } else {
+                let solid = index < old.count ? Self.commonPrefix(old[index].text, text) : 0
+                result.append(nil)
+                pending.append((index, solid))
+            }
+        }
+        guard !pending.isEmpty else {
+            words = result.compactMap { $0 }
             return
         }
-        // New letters follow on from where the sweep is (it may still be
-        // typing out earlier words), at a pace that catches up within
-        // `maxLag` of now.
-        var start = max(now, result.last?.sweepEnd ?? now)
-        let letters = fresh.reduce(0) { $0 + $1.count + 1 }
+        // Typing follows on from where the sweep is (it may still be typing
+        // out earlier words), at a pace that catches up within `maxLag`.
+        var start = old.map(\.sweepEnd).max().map { max($0, now) } ?? now
+        let letters = pending.reduce(0) { $0 + texts[$1.index].count - $1.solid + 1 }
         let available = now.addingTimeInterval(Self.maxLag).timeIntervalSince(start)
         let stagger = min(Self.letterInterval, max(Self.minLetterInterval, available / Double(letters)))
-        for text in fresh {
-            let word = Word(text: text, appeared: start, stagger: stagger)
-            result.append(word)
+        for (index, solid) in pending {
+            let word = Word(text: texts[index], appeared: start, stagger: stagger, solidPrefix: solid)
+            result[index] = word
             start = word.sweepEnd
         }
-        words = result
+        words = result.compactMap { $0 }
+    }
+
+    /// Letters two spellings share at the start.
+    static func commonPrefix(_ a: String, _ b: String) -> Int {
+        zip(a, b).prefix { $0 == $1 }.count
     }
 
     /// Same word, ignoring case and punctuation.

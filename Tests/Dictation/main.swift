@@ -202,7 +202,11 @@ do {
     fades.update(to: "Hello, their my friend", now: t1.addingTimeInterval(1))
     equal(fades.words[0].appeared, t0, "an unchanged word keeps its time")
     equal(fades.words[1].appeared, t1.addingTimeInterval(1), "a revised word fades in again")
-    check(fades.words[2].appeared > t1.addingTimeInterval(1), "and so do the words after it")
+    equal(fades.words[1].solidPrefix, 3, "but only from its first changed letter")
+    let revised = fades.words[1], during = t1.addingTimeInterval(1.05)
+    check(revised.opacity(ofLetter: 2, at: during) == 1 && revised.opacity(ofLetter: 3, at: during) < 1,
+          "so 'the' stays solid while 'ir' types out")
+    equal(fades.words[2].appeared, t1, "words after it that didn't change keep their time")
     let word = fades.words[0]
     check(word.opacity(at: word.appeared) < 0.2, "a new word starts faint")
     check(word.opacity(at: word.appeared.addingTimeInterval(WordFades.Word.fadeDuration)) > 0.999, "and is solid once faded in")
