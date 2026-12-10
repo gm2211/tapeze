@@ -1459,6 +1459,14 @@ struct ToolColumnSettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $config.showsSettingsBar) {
+                        Label("Settings bar", systemImage: "gearshape")
+                    }
+                } footer: {
+                    Text("Its mirror at the bottom of the column. Tap it to open these settings.")
+                }
+
+                Section {
                     Picker("Spare width", selection: $config.spareWidth) {
                         ForEach(ToolColumnConfig.SpareWidth.allCases) { mode in
                             Text(mode.title).tag(mode)

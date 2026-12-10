@@ -130,6 +130,9 @@ class KeyboardViewController: UIInputViewController {
             onOpenToolSettings: { [weak self] in
                 self?.openContainingApp(ToolColumnConfig.settingsURL)
             },
+            onOpenSettings: { [weak self] in
+                self?.openContainingApp(ToolColumnConfig.appSettingsURL)
+            },
             usesHostTouchSurface: true
         )
 
