@@ -3195,8 +3195,10 @@ private struct SplitRepositionOverlay: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
+                // Opaque, so the tool column's labels don't show through.
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(theme.keyboardBackground.opacity(0.94))
+                    .fill(theme.keyboardBackground)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
