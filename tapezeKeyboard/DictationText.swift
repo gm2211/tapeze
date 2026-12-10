@@ -222,36 +222,89 @@ struct DictationEditBuffer: Equatable {
     }
 }
 
-/// The words of the dictation caption and when each first showed up.
+/// The words of the dictation caption and when each of their letters fades in.
 ///
-/// A word that stays the same keeps its time, so only new or revised words
+/// New text sweeps in left to right a letter at a time, like a soft cursor:
+/// each letter starts a little after the one before it and takes a while to
+/// reach full strength, so a handful of letters are mid-fade at once and the
+/// edge of the text is a gradient rather than a hard line.
+///
+/// A word that stays the same keeps its timing, so only new or revised words
 /// fade in; the recognizer changing "there" to "their" fades in "their".
 struct WordFades {
     struct Word {
         let text: String
+        /// When the first letter starts to fade in.
         let appeared: Date
+        /// Delay between one letter starting and the next.
+        let stagger: TimeInterval
 
-        /// How long a new word takes to fade in.
-        static let fadeDuration: TimeInterval = 0.35
+        /// How long one letter takes to go from clear to solid. Several
+        /// letters' fades overlap, which is what makes the edge soft.
+        static let fadeDuration: TimeInterval = 0.28
 
-        func opacity(at date: Date) -> Double {
-            let progress = min(max(date.timeIntervalSince(appeared) / Self.fadeDuration, 0), 1)
-            // Ease out: quick to show, gentle at the end.
-            let eased = 1 - (1 - progress) * (1 - progress)
-            return 0.15 + 0.85 * eased
+        /// When the letter at `index` starts to fade in.
+        func start(ofLetter index: Int) -> Date {
+            appeared.addingTimeInterval(Double(index) * stagger)
         }
+
+        /// When every letter, and the space after the word, has started.
+        var sweepEnd: Date { start(ofLetter: text.count + 1) }
+
+        /// When the last letter is solid.
+        var settled: Date { start(ofLetter: max(text.count - 1, 0)).addingTimeInterval(Self.fadeDuration) }
+
+        func opacity(ofLetter index: Int, at date: Date) -> Double {
+            let progress = min(max(date.timeIntervalSince(start(ofLetter: index)) / Self.fadeDuration, 0), 1)
+            // Smoothstep: eases in and out, so neither end of the sweep has
+            // a visible edge.
+            return progress * progress * (3 - 2 * progress)
+        }
+
+        /// The whole word's opacity, as its first letter sees it.
+        func opacity(at date: Date) -> Double { opacity(ofLetter: 0, at: date) }
     }
 
+    /// Time between letters when text arrives slowly: a calm typing pace.
+    static let letterInterval: TimeInterval = 0.03
+    /// Text never trails the recognizer by more than this; a burst of words
+    /// sweeps in faster so the caption keeps up.
+    static let maxLag: TimeInterval = 0.5
+    static let minLetterInterval: TimeInterval = 0.002
+
     private(set) var words: [Word] = []
+
+    /// True once every letter is solid, so the caption can stop redrawing.
+    func isSettled(at date: Date) -> Bool {
+        guard let last = words.last else { return true }
+        return date >= last.settled
+    }
 
     mutating func update(to transcript: String, now: Date) {
         let texts = transcript.split(separator: " ").map(String.init)
         var kept = 0
         while kept < min(words.count, texts.count), Self.sameWord(words[kept].text, texts[kept]) { kept += 1 }
-        // Keep the original time, but show the new spelling ("hello" →
+        // Keep the original timing, but show the new spelling ("hello" →
         // "Hello," shouldn't flash).
-        let unchanged = (0..<kept).map { Word(text: texts[$0], appeared: words[$0].appeared) }
-        words = unchanged + texts.dropFirst(kept).map { Word(text: $0, appeared: now) }
+        var result = (0..<kept).map { Word(text: texts[$0], appeared: words[$0].appeared, stagger: words[$0].stagger) }
+        let fresh = texts.dropFirst(kept)
+        guard !fresh.isEmpty else {
+            words = result
+            return
+        }
+        // New letters follow on from where the sweep is (it may still be
+        // typing out earlier words), at a pace that catches up within
+        // `maxLag` of now.
+        var start = max(now, result.last?.sweepEnd ?? now)
+        let letters = fresh.reduce(0) { $0 + $1.count + 1 }
+        let available = now.addingTimeInterval(Self.maxLag).timeIntervalSince(start)
+        let stagger = min(Self.letterInterval, max(Self.minLetterInterval, available / Double(letters)))
+        for text in fresh {
+            let word = Word(text: text, appeared: start, stagger: stagger)
+            result.append(word)
+            start = word.sweepEnd
+        }
+        words = result
     }
 
     /// Same word, ignoring case and punctuation.

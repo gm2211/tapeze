@@ -196,13 +196,38 @@ do {
     fades.update(to: "hello there", now: t0)
     fades.update(to: "Hello, there my friend", now: t1)
     equal(fades.words.map(\.text), ["Hello,", "there", "my", "friend"], "caption shows the latest spelling")
-    equal(fades.words.map(\.appeared), [t0, t0, t1, t1], "only the new words restart their fade")
+    equal(Array(fades.words.map(\.appeared).prefix(3)), [t0, t0, t1], "only the new words restart their fade")
+    check(fades.words[3].appeared > t1, "and each new word starts after the one before it")
     fades.update(to: "Hello, their my friend", now: t1.addingTimeInterval(1))
+    equal(fades.words[0].appeared, t0, "an unchanged word keeps its time")
     equal(fades.words[1].appeared, t1.addingTimeInterval(1), "a revised word fades in again")
-    equal(fades.words[2].appeared, t1.addingTimeInterval(1), "and so do the words after it")
+    check(fades.words[2].appeared > t1.addingTimeInterval(1), "and so do the words after it")
     let word = fades.words[0]
     check(word.opacity(at: word.appeared) < 0.2, "a new word starts faint")
     check(word.opacity(at: word.appeared.addingTimeInterval(WordFades.Word.fadeDuration)) > 0.999, "and is solid once faded in")
+}
+
+do {
+    // Letters sweep in left to right, softly, and words follow on.
+    let t0 = Date(timeIntervalSince1970: 0)
+    var fades = WordFades()
+    fades.update(to: "hello", now: t0)
+    let hello = fades.words[0]
+    let mid = t0.addingTimeInterval(0.1)
+    check(hello.opacity(ofLetter: 0, at: mid) > hello.opacity(ofLetter: 4, at: mid), "earlier letters are ahead of later ones")
+    let fading = (0..<5).filter { (0.01...0.99).contains(hello.opacity(ofLetter: $0, at: mid)) }.count
+    check(fading >= 3, "several letters are mid-fade at once, so the edge is soft (\(fading))")
+    check(!fades.isSettled(at: mid), "still fading")
+    check(fades.isSettled(at: hello.settled), "settles once the last letter is solid")
+
+    fades.update(to: "hello world", now: t0.addingTimeInterval(0.01))
+    check(fades.words[1].appeared >= hello.sweepEnd, "a word arriving mid-sweep waits for the one before it")
+
+    // A burst of words still finishes sweeping in soon after it arrives.
+    var burst = WordFades()
+    let long = Array(repeating: "dictation", count: 20).joined(separator: " ")
+    burst.update(to: long, now: t0)
+    check(burst.words.last!.sweepEnd.timeIntervalSince(t0) <= WordFades.maxLag + 0.05, "a burst keeps up with the recognizer")
 }
 
 print("\(passed) passed, \(failed) failed")
