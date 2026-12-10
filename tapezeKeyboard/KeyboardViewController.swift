@@ -52,7 +52,8 @@ class KeyboardViewController: UIInputViewController {
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
-                self?.keyboardState.glitches.typed(char)
+                self?.keyboardState.glitches.typed()
+                self?.correctionWatch.typed(at: CACurrentMediaTime())
                 self?.textDocumentProxy.insertText(char)
                 self?.editHistory.recordInsert(char)
                 self?.scheduleInputContextUpdate()
@@ -61,7 +62,8 @@ class KeyboardViewController: UIInputViewController {
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteBackward() }) == true { return }
                 self?.dictationWillType()
-                self?.keyboardState.glitches.deleted("backspace")
+                self?.keyboardState.glitches.deleted()
+                self?.noteDeleteForCorrectionWatch()
                 self?.recordBackspace()
                 self?.textDocumentProxy.deleteBackward()
                 self?.scheduleInputContextUpdate()
@@ -70,7 +72,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteWordBackward() }) == true { return }
                 self?.dictationWillType()
-                self?.keyboardState.glitches.deleted("delete word")
+                self?.keyboardState.glitches.deleted()
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
             },
@@ -89,7 +91,7 @@ class KeyboardViewController: UIInputViewController {
                     return
                 }
                 self?.dictationWillType()
-                self?.keyboardState.glitches.typed("\n")
+                self?.keyboardState.glitches.typed()
                 self?.textDocumentProxy.insertText("\n")
                 self?.editHistory.recordInsert("\n")
                 self?.scheduleInputContextUpdate()
@@ -657,6 +659,7 @@ class KeyboardViewController: UIInputViewController {
         isOnScreen = true
         heightCorrectionsThisAppearance = 0
         layoutHealsThisAppearance = 0
+        startWatchingWhatIsShown()
         // The window, and with it the real screen, may only be known now.
         updateDisplayHeightLimit()
         reassertKeyboardHeightIfNeeded()
@@ -669,7 +672,8 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         isLeaving = true
-        keyboardState.glitches.persistLatest()
+        shownTimer?.invalidate()
+        shownTimer = nil
         removeBleedSurfaces()
         fingersDown.removeAll()
         disappearCount += 1
@@ -1181,6 +1185,35 @@ class KeyboardViewController: UIInputViewController {
 
     // MARK: - Layout drift
 
+    private var shownTimer: Timer?
+
+    /// Notes where the keyboard is on screen a few times a second, so a
+    /// finger landing right after it moved can be read against where it was
+    /// (see `AimHistory`). Three frame conversions per tick.
+    private func startWatchingWhatIsShown() {
+        shownTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.keyboardState.layoutProbes.observe(at: ProcessInfo.processInfo.systemUptime)
+        }
+        timer.tolerance = 0.03
+        RunLoop.main.add(timer, forMode: .common)
+        shownTimer = timer
+    }
+
+    private var correctionWatch = CorrectionWatch()
+
+    /// Several characters each deleted right after being typed looks like
+    /// keys being missed. Draw everything again in case the keyboard on
+    /// screen has gone stale.
+    private func noteDeleteForCorrectionWatch() {
+        guard correctionWatch.deleted(at: CACurrentMediaTime()) else { return }
+        keyboardState.glitches.save(
+            "\(CorrectionWatch.count) characters were each deleted right after being typed; the keyboard was drawn again",
+            kind: "corrections"
+        )
+        healLayoutDrift()
+    }
+
     private var lastLayoutHeal: CFTimeInterval = 0
     private var layoutHealsThisAppearance = 0
     private static let maxLayoutHealsPerAppearance = 6
@@ -1197,7 +1230,7 @@ class KeyboardViewController: UIInputViewController {
               layoutHealsThisAppearance < Self.maxLayoutHealsPerAppearance else { return }
         lastLayoutHeal = now
         layoutHealsThisAppearance += 1
-        NSLog("Tapeze: keys drawn away from their touch targets; laying out again")
+        NSLog("Tapeze: keys and touches disagree, or typing looks off; laying out again")
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isOnScreen, !self.isLeaving else { return }
             self.bleedChurn.reset()

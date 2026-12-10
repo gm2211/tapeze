@@ -1708,28 +1708,80 @@ do {
            LayoutDrift.isNearer(520, to: left, than: right) ? "left" : "right", "right")
 }
 
-print("\nGlitch recorder")
+print("\nGlitch recorder keeps no touches, keys or characters")
 
 do {
     var log = GlitchLog()
-    log.note("down #1 (10,10) r12 left half, key r1c2", at: 1)
-    expect("an ordinary keystroke saves nothing", "\(log.typed("r", at: 1.1, header: "h"))", "false")
-    log.suspect("a second contact was ignored", at: 2)
-    expect("a character typed under suspicion is saved", "\(log.typed(")", at: 2.2, header: "h"))", "true")
-    expect("the glitch says what was typed and why",
-           log.glitches.last?.components(separatedBy: "\n").first ?? "", "typed \")\": a second contact was ignored")
-    expect("and carries the touches before it", "\(log.glitches.last?.contains("down #1") ?? false)", "true")
-    log.suspect("a second contact was ignored", at: 10)
-    log.deleted("backspace", at: 10.1)
-    expect("backspace going through clears the suspicion", "\(log.typed("a", at: 10.2, header: "h"))", "false")
-    log.suspect("a second contact was ignored", at: 20)
-    expect("a suspicion goes stale", "\(log.typed("a", at: 22, header: "h"))", "false")
-    for i in 0..<200 { log.note("line \(i)", at: 30) }
-    expect("only the last touches are kept", "\(log.recent.count)", "\(GlitchLog.recentLimit)")
-    for i in 0..<50 { log.save("glitch \(i)", at: 40 + Double(i) * 10, header: "h") }
+    expect("an ordinary keystroke saves nothing", "\(log.typed(at: 1.1, header: "h"))", "false")
+    log.suspect("Two contacts on one half", kind: "two contacts", at: 2)
+    expect("a character typed under suspicion is saved", "\(log.typed(at: 2.2, header: "h"))", "true")
+    expect("the glitch is the one sentence about that touch",
+           log.glitches.last ?? "", "Two contacts on one half; it typed a character\n  h")
+    log.suspect("Two contacts on one half", kind: "two contacts", at: 10)
+    log.deleted()
+    expect("backspace going through clears the suspicion", "\(log.typed(at: 10.2, header: "h"))", "false")
+    log.suspect("Two contacts on one half", kind: "two contacts", at: 20)
+    expect("a suspicion goes stale", "\(log.typed(at: 22, header: "h"))", "false")
+    for i in 0..<50 { log.save("glitch \(i)", kind: "kind \(i)", at: 40 + Double(i) * 10, header: "h") }
     expect("only the last glitches are kept", "\(log.glitches.count)", "\(GlitchLog.glitchLimit)")
     expect("the same kind of glitch is not saved twice in a moment",
-           "\(log.save("glitch 49", at: 531, header: "h"))", "false")
+           "\(log.save("again", kind: "kind 49", at: 531, header: "h"))", "false")
+}
+
+print("\nA finger is read against the keyboard it was aimed at")
+
+do {
+    // "A" is the keyboard as drawn; "B" is what iOS briefly makes of it.
+    var history = AimHistory<String>()
+    history.observe("A", at: 0)
+    expect("nothing changed: the keyboard as it is", history.aimed(live: "A", at: 5), "A")
+    // The view changes as the finger comes down, before anything noticed.
+    expect("changed this instant: the keyboard from before", history.aimed(live: "B", at: 5.01), "A")
+    expect("60ms after the change: still the one from before", history.aimed(live: "B", at: 5.07), "A")
+    expect("it changed back: the same keyboard", history.aimed(live: "A", at: 5.1), "A")
+    expect("and stays that", history.aimed(live: "A", at: 5.5), "A")
+
+    // A change that stays (rotation, a resize) is the keyboard once a thumb
+    // has had time to see it.
+    history.observe("C", at: 10)
+    expect("100ms into a lasting change: the old keyboard", history.aimed(live: "C", at: 10.1), "A")
+    expect("200ms in: the new one", history.aimed(live: "C", at: 10.2), "C")
+
+    // Two quick changes: the last one that was really on screen wins.
+    history.observe("D", at: 20)
+    history.observe("E", at: 20.05)
+    expect("after two quick changes: the last settled keyboard", history.aimed(live: "E", at: 20.1), "C")
+
+    var fresh = AimHistory<String>()
+    expect("the first touch ever: the keyboard as it is", fresh.aimed(live: "A", at: 1), "A")
+}
+
+print("\nTyping that keeps being undone redraws the keyboard")
+
+do {
+    var watch = CorrectionWatch()
+    var redraws: [Bool] = []
+    for i in 0..<3 {
+        let t = 100 + Double(i) * 2
+        watch.typed(at: t)
+        redraws.append(watch.deleted(at: t + 0.4))
+    }
+    expect("three characters each deleted at once", "\(redraws)", "[false, false, true]")
+
+    var slow = CorrectionWatch()
+    var any = false
+    for i in 0..<6 {
+        let t = 100 + Double(i) * 10
+        slow.typed(at: t)
+        any = slow.deleted(at: t + 0.4) || any
+    }
+    expect("the odd typo, spread out, does not", "\(any)", "false")
+
+    var editing = CorrectionWatch()
+    editing.typed(at: 100)
+    var held = false
+    for i in 0..<10 { held = editing.deleted(at: 103 + Double(i) * 0.1) || held }
+    expect("deleting old text does not", "\(held)", "false")
 }
 
 // MARK: Editable diamonds
