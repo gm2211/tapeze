@@ -33,6 +33,8 @@ struct KeyboardView: View {
     /// so checking it on every touch never re-renders the keyboard.
     @State private var registeredHitLayout = RegisteredHitLayout()
     @State private var activeBridge: ActiveBridge = .none
+    /// Where the gesture on the keys came down, for the glitch recorder.
+    @State private var gestureStart: CGPoint = .zero
     @State private var backspacePath: [CGPoint] = []
     @State private var backspaceScrub = BackspaceScrubTracker()
     @State private var backspaceRepeater = BackspaceRepeater()
@@ -404,6 +406,7 @@ struct KeyboardView: View {
                     layer: state.primaryLayer
                 )
                 .frame(width: mainGridWidth, height: mainGridHeight)
+                .background(LayoutProbe(store: state.layoutProbes, isMirror: false))
                 .position(x: layoutOriginX + mainGridWidth / 2, y: topInset + mainGridHeight / 2)
 
                 if showsToolColumn {
@@ -474,6 +477,7 @@ struct KeyboardView: View {
                         registersRegions: false
                     )
                     .frame(width: mainGridWidth, height: mainGridHeight)
+                    .background(LayoutProbe(store: state.layoutProbes, isMirror: true))
                     .position(x: splitMirror.gridX + mainGridWidth / 2, y: topInset + mainGridHeight / 2)
 
                     if state.isRepositioningSplit {
@@ -530,11 +534,9 @@ struct KeyboardView: View {
                     }
                 }
             }
-            .overlay {
-                if state.showTouchDebug {
-                    TouchDebugOverlay(model: state.touchDebug)
-                        .allowsHitTesting(false)
-                }
+            .overlay(alignment: .top) {
+                GlitchDot(recorder: state.glitches, color: state.theme.tapColor)
+                    .allowsHitTesting(false)
             }
             .overlay {
                 if state.showGestureTrail {
@@ -955,6 +957,9 @@ struct KeyboardView: View {
         case .ended: sequencerPhase = .ended
         case .cancelled: sequencerPhase = .cancelled
         }
+        // The left half is the primary, so its rail is on its inner side
+        // when it is on the right; the right half's when it is on the left.
+        let railOnRight = onMirror ? state.splitRightRailOnRight : state.commandBarOnRight
         let steps = touchSequencer.handle(
             touch,
             phase: sequencerPhase,
@@ -962,12 +967,19 @@ struct KeyboardView: View {
             landing: TouchLanding(
                 zone: bridge(at: point, ctx: ctx).landingZone,
                 onMirror: onMirror,
-                radius: radius
+                radius: radius,
+                edgeOnInnerSide: isSplit && railOnRight != onMirror
             ),
             isSplit: isSplit,
             time: time,
             radius: radius
         )
+        if state.glitches.isEnabled {
+            recordTouch(
+                touch, phase: phase, at: point, onMirror: onMirror, isSplit: isSplit,
+                time: time, radius: radius, ctx: ctx
+            )
+        }
         for step in steps {
             // A step finishing the earlier finger's gesture keeps that
             // finger's half; a new gesture takes the half it landed on.
@@ -997,6 +1009,79 @@ struct KeyboardView: View {
         state.activeHalfIsMirror = onMirror
         if let layout = registeredHitLayout.key?.layout {
             syncHitLayout(layout)
+        }
+    }
+
+    /// One line per finger event for the glitch recorder: where it landed,
+    /// what it landed on, and what the sequencer made of it. Moves are kept
+    /// only every few points.
+    private func recordTouch(
+        _ touch: ObjectIdentifier,
+        phase: MultiTouchSurface.Phase,
+        at point: CGPoint,
+        onMirror: Bool,
+        isSplit: Bool,
+        time: TimeInterval,
+        radius: CGFloat,
+        ctx: GestureLayoutContext
+    ) {
+        let name: String
+        switch phase {
+        case .began: name = "down"
+        case .moved:
+            if let last = touchFrames.loggedPoints[touch], distance(last, point) < 8 { return }
+            name = "move"
+        case .ended: name = "up"
+        case .cancelled: name = "cancel"
+        }
+        if phase == .ended || phase == .cancelled {
+            touchFrames.loggedPoints[touch] = nil
+        } else {
+            if touchFrames.loggedPoints.count > 12 { touchFrames.loggedPoints.removeAll() }
+            touchFrames.loggedPoints[touch] = point
+        }
+        var line = "\(name) #\(touch.hashValue & 0x3FF) (\(Int(point.x)),\(Int(point.y))) r\(Int(radius))"
+        if phase == .began {
+            let target: String
+            switch bridge(at: point, ctx: ctx) {
+            case .none: target = gestureEngine.keyPosition(at: point).map { "key r\($0.row)c\($0.col)" } ?? "between keys"
+            case .backspace: target = "backspace"
+            case .enter: target = "return"
+            case .space: target = "space"
+            case .zero: target = "zero"
+            case .toolColumn: target = "tool column"
+            case .emojiPicker: target = "emoji picker"
+            case .inert: target = "inert"
+            }
+            line += isSplit ? " \(onMirror ? "right" : "left") half, \(target)" : " \(target)"
+        }
+        if let note = touchSequencer.lastNote {
+            line += " [\(note.rawValue)]"
+            // A contact set aside next to an edge control: whatever is typed
+            // in the next moment may be the wrong one of the two.
+            if note != .committedEarlier {
+                state.glitches.suspect("a second contact was \(note.rawValue)", at: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+        state.glitches.note(line, at: time)
+    }
+
+    /// Whether a stroke on the keys began in the column beside its half's
+    /// backspace rail and headed for the rail: what a thumb aiming at
+    /// backspace types when it is read as being on the key next to it.
+    private func isStrokeTowardRail(from start: CGPoint, direction: SwipeDirection, ctx: GestureLayoutContext) -> Bool {
+        // Points are read on the primary half's grid; the rail side is that
+        // of the half the gesture was typed on.
+        let railOnRight = gestureHalfIsMirror ? state.splitRightRailOnRight : state.commandBarOnRight
+        let keyWidth = (ctx.mainGridWidth - spacing * CGFloat(gridCols - 1)) / CGFloat(gridCols)
+        let fromRail = railOnRight
+            ? ctx.layoutOriginX + ctx.mainGridWidth - start.x
+            : start.x - ctx.layoutOriginX
+        guard fromRail >= 0, fromRail <= keyWidth * 0.5 else { return false }
+        switch direction {
+        case .right, .topRight, .bottomRight: return railOnRight
+        case .left, .topLeft, .bottomLeft: return !railOnRight
+        case .top, .bottom: return false
         }
     }
 
@@ -1061,6 +1146,7 @@ struct KeyboardView: View {
             backspaceScrub.reset(start: point)
             backspaceRepeater.start(deleteCharacter: onBackspace, deleteWord: onDeleteWord)
         case .none:
+            gestureStart = point
             gestureEngine.touchBegan(at: point)
             resetGestureTrail(at: point)
             scheduleHold(at: point, delay: numberHoldDuration)
@@ -1202,12 +1288,38 @@ struct KeyboardView: View {
                 appendGestureTrailPoint(point, force: true)
             }
             let result = gestureEngine.touchEnded(at: point)
+            if state.glitches.isEnabled {
+                recordGestureResult(result, ctx: ctx)
+            }
             handleGestureResult(result)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 state.gestureTrailPoints = []
             }
         }
         longPressTriggered = false
+    }
+
+    private func recordGestureResult(_ result: GestureResult, ctx: GestureLayoutContext) {
+        func key(_ pos: GridPosition) -> String { "r\(pos.row)c\(pos.col)" }
+        let line: String
+        var strokeDirection: SwipeDirection?
+        switch result {
+        case .tap(let pos): line = "tap \(key(pos))"
+        case .swipe(let pos, let direction, let reach):
+            line = String(format: "swipe %@ %@ reach %.2f", key(pos), "\(direction)", reach)
+            strokeDirection = direction
+        case .swipeBack(let pos, let direction, let reach):
+            line = String(format: "swipe out and back %@ %@ reach %.2f", key(pos), "\(direction)", reach)
+            strokeDirection = direction
+        case .circle(let pos): line = "circle \(key(pos))"
+        case .specialSwipe(let special): line = "special \(special)"
+        case .none: line = "nothing"
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        state.glitches.note("  = \(line), began (\(Int(gestureStart.x)),\(Int(gestureStart.y)))", at: now)
+        if let strokeDirection, isStrokeTowardRail(from: gestureStart, direction: strokeDirection, ctx: ctx) {
+            state.glitches.suspect("a swipe toward backspace that began on the key beside it", at: now)
+        }
     }
 
     /// Moves the cursor live while a finger drags or scrubs on the space bar.
@@ -1264,10 +1376,15 @@ struct KeyboardView: View {
                 height: min(state.effectiveKeyboardHeight, sample.surfaceSize.height)
             )
             let canvas = canvasLayout(viewSize: size, bleed: touchFrames.drawnBleed ?? state.horizontalBleed)
-            let landed = TouchFrameStore.Frame(geometry: canvas.g, reach: canvas.reach)
+            // Before the finger is read, check the keys under it are drawn
+            // where this layout puts them; if not, read it where they are.
+            let drift = usesHostTouchSurface
+                ? layoutDrift(geometry: canvas.g, reach: canvas.reach, surfaceX: sample.local.x, time: sample.time)
+                : nil
+            let landed = TouchFrameStore.Frame(geometry: canvas.g, reach: canvas.reach, drift: drift)
             // Touches from beside the input view only matter when a split
             // half has been moved out there.
-            let x = sample.local.x + landed.reach.left
+            let x = landed.canvasPoint(sample.local).x
             if x < 0 || x > landed.geometry.totalWidth {
                 guard let mirror = landed.geometry.splitMirror,
                       mirror.isLeftHalf(atX: x) != nil else { return }
@@ -1282,7 +1399,7 @@ struct KeyboardView: View {
         }
         let g = frame.geometry
         // Into canvas coordinates, which start `reach.left` left of the view.
-        let point = CGPoint(x: sample.local.x + frame.reach.left, y: sample.local.y)
+        let point = frame.canvasPoint(sample.local)
         if state.isRepositioningSplit {
             if let mirror = g.splitMirror, !state.isEmojiPickerOpen {
                 repositionTouch(touch, phase: phase, x: point.x, mirror: mirror)
@@ -1296,6 +1413,16 @@ struct KeyboardView: View {
         }
         if phase == .began {
             syncHitLayout(g.hitLayout)
+            if state.glitches.isEnabled {
+                state.glitches.layoutSummary = String(
+                    format: "view %.0fx%.0f canvas %.0fx%.0f split %@ rails %@/%@ strips %.0f/%.0f grid x %.0f key %.0fx%.0f rail %.0f",
+                    sample.surfaceSize.width, sample.surfaceSize.height, g.totalWidth, g.totalHeight,
+                    g.splitMirror != nil ? "yes" : "no",
+                    state.commandBarOnRight ? "right" : "left", state.splitRightRailOnRight ? "right" : "left",
+                    frame.reach.left, frame.reach.right,
+                    g.layoutOriginX, g.keyWidth, g.keyHeight, g.backspaceRailWidth
+                )
+            }
         }
         // While the emoji picker is open, the mirror half is inert rather than
         // shifted onto the picker, which covers the primary half.
@@ -1326,45 +1453,42 @@ struct KeyboardView: View {
                 emojiPickerFrame: g.emojiPickerFrame
             )
         )
-        // After handling, so "typed" includes what this touch typed.
-        if state.showTouchDebug, phase == .began || phase == .ended {
-            recordTouchDebug(
-                phase: phase,
-                sample: MultiTouchSurface.Sample(local: point, surfaceSize: sample.surfaceSize, radius: sample.radius),
-                dx: dx,
-                geometry: g
-            )
-        }
     }
 
-    private func recordTouchDebug(
-        phase: MultiTouchSurface.Phase,
-        sample: MultiTouchSurface.Sample,
-        dx: CGFloat,
-        geometry g: KeyboardGeometry
-    ) {
-        func f(_ v: CGFloat) -> String { String(format: "%.1f", v) }
-        func p(_ pt: CGPoint) -> String { "(\(f(pt.x)),\(f(pt.y)))" }
-        func sz(_ s: CGSize) -> String { "\(f(s.width))x\(f(s.height))" }
-        let mapped = CGPoint(x: sample.local.x + dx, y: sample.local.y)
-        let key = gestureEngine.keyPosition(at: mapped).map { "r\($0.row)c\($0.col)" } ?? "none"
-        let engineMatches = registeredHitLayout.key?.layout == g.hitLayout
-        let lines = [
-            "\(phase == .began ? "DOWN" : "UP") key \(key) split \(g.splitMirror != nil) dx \(f(dx))",
-            "raw \(p(sample.local)) mapped \(p(mapped)) radius \(f(sample.radius))",
-            "surface \(sz(sample.surfaceSize)) layout \(f(g.totalWidth))x\(f(g.totalHeight)) drawn h \(f(state.layoutHeight)) bleed \(f(state.horizontalBleed.left))/\(f(state.horizontalBleed.right))",
-            "grid x \(f(g.hitLayout.originX)) y \(f(g.hitLayout.originY)) key \(f(g.hitLayout.keySide))x\(f(g.hitLayout.rowHeight)) engine \(engineMatches ? "ok" : "STALE")",
-            "typed \(state.touchDebug.typed)",
-        ]
-        var regions = gestureEngine.debugKeyRegions
-            .filter { $0.key.col >= 0 && $0.key.col < gridCols && $0.key.row < gridRows }
-            .map(\.value)
-        regions.append(gestureEngine.debugSpaceBarRegion)
-        state.touchDebug.recordTouch(
-            TouchDebugModel.Mark(raw: sample.local, mapped: mapped),
-            lines: lines,
-            regions: regions
-        )
+    /// Checks the grid under a landing finger against where it is really on
+    /// screen. Returns the correction to read the finger with when the two
+    /// differ, and has the keyboard laid out again so the next one agrees.
+    private func layoutDrift(
+        geometry g: KeyboardGeometry,
+        reach: TrayReach,
+        surfaceX: CGFloat,
+        time: TimeInterval
+    ) -> LayoutDrift? {
+        // In the touch surface's coordinates, which start at the input view.
+        func expected(_ gridX: CGFloat) -> CGRect {
+            CGRect(x: gridX - reach.left, y: g.topInset, width: g.mainGridWidth, height: g.mainGridHeight)
+        }
+        let probes = state.layoutProbes
+        let primaryExpected = expected(g.layoutOriginX)
+        guard let primaryDrawn = probes.drawnFrame(mirror: false) else { return nil }
+        let mirrorDrawn = probes.drawnFrame(mirror: true)
+        var drift = LayoutDrift.check(expected: primaryExpected, drawn: primaryDrawn)
+        if let mirror = g.splitMirror {
+            let mirrorExpected = expected(mirror.gridX)
+            if !LayoutDrift.isNearer(surfaceX, to: primaryDrawn, than: mirrorDrawn ?? mirrorExpected) {
+                drift = LayoutDrift.check(expected: mirrorExpected, drawn: mirrorDrawn)
+            }
+        }
+        // One keyboard drawn while touches expect two halves, or the reverse.
+        let splitDiffers = (g.splitMirror != nil) != (mirrorDrawn != nil)
+        guard drift != nil || splitDiffers else { return nil }
+
+        let what = drift?.summary
+            ?? "split drawn: \(mirrorDrawn != nil), split read: \(g.splitMirror != nil)"
+        state.glitches.note("LAYOUT DRIFT \(what)", at: time)
+        state.glitches.save("keys were drawn away from their touch targets: \(what)", kind: "layout drift")
+        state.onLayoutDrift?()
+        return drift
     }
 
     /// Re-registers the hit regions only when the engine holds a different
@@ -2758,46 +2882,46 @@ private struct GestureTrailView: View {
     }
 }
 
-/// Outlines what the gesture engine hit-tests against, and marks the last
-/// touches: yellow where UIKit put the finger, green where it was hit-tested
-/// (on the primary half when the touch was on the split mirror).
-private struct TouchDebugOverlay: View {
-    @ObservedObject var model: TouchDebugModel
+/// An invisible view over a key grid. SwiftUI places it with the keys, so
+/// its frame is where that grid really is on screen (see `LayoutDrift`).
+private struct LayoutProbe: UIViewRepresentable {
+    let store: LayoutProbeStore
+    let isMirror: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        register(view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        register(view)
+    }
+
+    private func register(_ view: UIView) {
+        if isMirror {
+            store.mirror = view
+        } else {
+            store.primary = view
+        }
+    }
+}
+
+/// All the glitch recorder ever shows: a small dot at the keyboard's top
+/// edge for a moment after it saved a glitch.
+private struct GlitchDot: View {
+    @ObservedObject var recorder: GlitchRecorder
+    let color: Color
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(model.regions.enumerated()), id: \.offset) { _, rect in
-                Rectangle()
-                    .stroke(Color.red, lineWidth: 1)
-                    .frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY)
-            }
-            ForEach(Array(model.marks.enumerated()), id: \.offset) { idx, mark in
-                let alpha = Double(idx + 1) / Double(max(model.marks.count, 1))
-                Circle().fill(Color.yellow.opacity(alpha))
-                    .frame(width: 10, height: 10)
-                    .position(mark.raw)
-                Circle().stroke(Color.green.opacity(alpha), lineWidth: 2)
-                    .frame(width: 14, height: 14)
-                    .position(mark.mapped)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .top) {
-            // With no lines yet this drew an empty 6pt black box at the top
-            // centre of the keyboard, which read as a stray notch.
-            if !model.lines.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(model.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                    }
-                }
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(.white)
-                .padding(3)
-                .background(Color.black.opacity(0.7))
-                .fixedSize()
-            }
+        if recorder.justSaved {
+            Circle()
+                .fill(color.opacity(0.7))
+                .frame(width: 5, height: 5)
+                .padding(.top, 3)
         }
     }
 }
@@ -2806,9 +2930,21 @@ private final class TouchFrameStore {
     struct Frame {
         let geometry: KeyboardGeometry
         let reach: TrayReach
+        /// Set when the keys were drawn away from this layout as the finger
+        /// landed; the finger is then read where the keys are drawn.
+        var drift: LayoutDrift? = nil
+
+        /// A point of the touch surface in canvas coordinates, which start
+        /// `reach.left` left of the input view.
+        func canvasPoint(_ local: CGPoint) -> CGPoint {
+            let p = drift?.corrected(local) ?? local
+            return CGPoint(x: p.x + reach.left, y: p.y)
+        }
     }
 
     var frames = TouchFrames<ObjectIdentifier, Frame>()
+    /// Where each finger was when the glitch recorder last wrote it down.
+    var loggedPoints: [ObjectIdentifier: CGPoint] = [:]
     /// The strips beside the input view as of the keyboard's last layout.
     private(set) var drawnBleed: SplitHalfOffsets?
 

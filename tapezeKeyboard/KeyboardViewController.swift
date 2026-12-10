@@ -52,7 +52,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
-                self?.recordTypedForDebug(char)
+                self?.keyboardState.glitches.typed(char)
                 self?.textDocumentProxy.insertText(char)
                 self?.editHistory.recordInsert(char)
                 self?.scheduleInputContextUpdate()
@@ -61,7 +61,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteBackward() }) == true { return }
                 self?.dictationWillType()
-                self?.recordTypedForDebug("⌫")
+                self?.keyboardState.glitches.deleted("backspace")
                 self?.recordBackspace()
                 self?.textDocumentProxy.deleteBackward()
                 self?.scheduleInputContextUpdate()
@@ -70,6 +70,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteWordBackward() }) == true { return }
                 self?.dictationWillType()
+                self?.keyboardState.glitches.deleted("delete word")
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
             },
@@ -88,6 +89,7 @@ class KeyboardViewController: UIInputViewController {
                     return
                 }
                 self?.dictationWillType()
+                self?.keyboardState.glitches.typed("\n")
                 self?.textDocumentProxy.insertText("\n")
                 self?.editHistory.recordInsert("\n")
                 self?.scheduleInputContextUpdate()
@@ -654,6 +656,7 @@ class KeyboardViewController: UIInputViewController {
         super.viewDidAppear(animated)
         isOnScreen = true
         heightCorrectionsThisAppearance = 0
+        layoutHealsThisAppearance = 0
         // The window, and with it the real screen, may only be known now.
         updateDisplayHeightLimit()
         reassertKeyboardHeightIfNeeded()
@@ -666,6 +669,7 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         isLeaving = true
+        keyboardState.glitches.persistLatest()
         removeBleedSurfaces()
         fingersDown.removeAll()
         disappearCount += 1
@@ -823,7 +827,10 @@ class KeyboardViewController: UIInputViewController {
         if bleedSurfaces.isEmpty {
             bleedSurfaces = (0..<2).map { _ in
                 let surface = MultiTouchSurface.TouchView()
-                surface.reportingSpace = view
+                // The main touch surface's space, not the input view's: the
+                // surface moves down under the dictation strip, and a finger
+                // in a strip was read 60pt too low while dictating.
+                surface.reportingSpace = mainTouchSurface ?? view
                 surface.onTouch = { [weak self] touch, phase, sample in
                     self?.deliverTouch(touch, phase, sample)
                 }
@@ -916,6 +923,8 @@ class KeyboardViewController: UIInputViewController {
     private func installTouchSurface() {
         let surface = MultiTouchSurface.TouchView()
         mainTouchSurface = surface
+        keyboardState.layoutProbes.touchSpace = surface
+        keyboardState.onLayoutDrift = { [weak self] in self?.healLayoutDrift() }
         surface.translatesAutoresizingMaskIntoConstraints = false
         surface.onTouch = { [weak self] touch, phase, sample in
             self?.deliverTouch(touch, phase, sample)
@@ -1170,9 +1179,33 @@ class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private func recordTypedForDebug(_ text: String) {
-        guard keyboardState.showTouchDebug else { return }
-        keyboardState.touchDebug.recordTyped(text)
+    // MARK: - Layout drift
+
+    private var lastLayoutHeal: CFTimeInterval = 0
+    private var layoutHealsThisAppearance = 0
+    private static let maxLayoutHealsPerAppearance = 6
+
+    /// A touch found the keys drawn somewhere other than where it was about
+    /// to be read (it was read where they are drawn). Measure everything
+    /// again and lay out afresh so drawing and touches agree from the next
+    /// touch on. A reading held by a tripped churn guard is the likeliest
+    /// cause, so both guards start over. Spaced out and capped per
+    /// appearance, so a drift that won't heal can't become a layout loop.
+    private func healLayoutDrift() {
+        let now = CACurrentMediaTime()
+        guard now - lastLayoutHeal > 1,
+              layoutHealsThisAppearance < Self.maxLayoutHealsPerAppearance else { return }
+        lastLayoutHeal = now
+        layoutHealsThisAppearance += 1
+        NSLog("Tapeze: keys drawn away from their touch targets; laying out again")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isOnScreen, !self.isLeaving else { return }
+            self.bleedChurn.reset()
+            self.heightChurn.reset()
+            self.keyboardState.objectWillChange.send()
+            self.hostingController?.view.setNeedsLayout()
+            self.view.setNeedsLayout()
+        }
     }
 
     private func deletePreviousWord() {
