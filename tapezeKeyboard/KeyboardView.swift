@@ -1376,6 +1376,16 @@ struct KeyboardView: View {
                 height: min(state.effectiveKeyboardHeight, sample.surfaceSize.height)
             )
             let canvas = canvasLayout(viewSize: size, bleed: touchFrames.drawnBleed ?? state.horizontalBleed)
+            if state.glitches.isEnabled {
+                state.glitches.layoutSummary = String(
+                    format: "view %.0fx%.0f canvas %.0fx%.0f split %@ rails %@/%@ strips %.0f/%.0f grid x %.0f key %.0fx%.0f rail %.0f",
+                    sample.surfaceSize.width, sample.surfaceSize.height, canvas.g.totalWidth, canvas.g.totalHeight,
+                    canvas.g.splitMirror != nil ? "yes" : "no",
+                    state.commandBarOnRight ? "right" : "left", state.splitRightRailOnRight ? "right" : "left",
+                    canvas.reach.left, canvas.reach.right,
+                    canvas.g.layoutOriginX, canvas.g.keyWidth, canvas.g.keyHeight, canvas.g.backspaceRailWidth
+                )
+            }
             // Before the finger is read, check the keys under it are drawn
             // where this layout puts them; if not, read it where they are.
             let drift = usesHostTouchSurface
@@ -1413,16 +1423,6 @@ struct KeyboardView: View {
         }
         if phase == .began {
             syncHitLayout(g.hitLayout)
-            if state.glitches.isEnabled {
-                state.glitches.layoutSummary = String(
-                    format: "view %.0fx%.0f canvas %.0fx%.0f split %@ rails %@/%@ strips %.0f/%.0f grid x %.0f key %.0fx%.0f rail %.0f",
-                    sample.surfaceSize.width, sample.surfaceSize.height, g.totalWidth, g.totalHeight,
-                    g.splitMirror != nil ? "yes" : "no",
-                    state.commandBarOnRight ? "right" : "left", state.splitRightRailOnRight ? "right" : "left",
-                    frame.reach.left, frame.reach.right,
-                    g.layoutOriginX, g.keyWidth, g.keyHeight, g.backspaceRailWidth
-                )
-            }
         }
         // While the emoji picker is open, the mirror half is inert rather than
         // shifted onto the picker, which covers the primary half.
