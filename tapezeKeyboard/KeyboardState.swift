@@ -210,6 +210,7 @@ class KeyboardState: ObservableObject {
     /// Where the split halves were dragged to, saved per ScreenConfiguration
     /// as [left, right] inward offsets in points.
     static let splitHalfOffsetsDefaultsKey = "splitHalfOffsetsByScreen"
+    static let splitKeyAspectDefaultsKey = "splitKeyAspectByScreen"
     /// Which side of the split keyboard's right half its backspace and
     /// return sit on. The left half uses `commandBarOnRight`.
     static let splitRightRailOnRightDefaultsKey = "splitRightHalfRailOnRight"
@@ -344,6 +345,10 @@ class KeyboardState: ObservableObject {
 
     /// Dragged split-half positions, keyed by ScreenConfiguration.
     @Published private(set) var splitHalfOffsetsByScreen: [String: SplitHalfOffsets] = [:]
+    /// Split key shapes (width:height) picked with the resize handle while
+    /// moving the halves, keyed by ScreenConfiguration. None saved: the
+    /// keys keep MessagEase's 78:72 and widen into any spare room.
+    @Published private(set) var splitKeyAspectByScreen: [String: CGFloat] = [:]
     /// Backspace/return side of the split keyboard's right half; a circle
     /// on that half's globe flips it. Defaults to the right, like the left half.
     @Published var splitRightRailOnRight: Bool = true {
@@ -380,6 +385,40 @@ class KeyboardState: ObservableObject {
             splitHalfOffsetsByScreen.mapValues { [Double($0.left), Double($0.right)] },
             forKey: Self.splitHalfOffsetsDefaultsKey
         )
+    }
+
+    /// The split key shape picked for the screen the keyboard is on, if any.
+    var splitKeyAspect: CGFloat? {
+        splitKeyAspectByScreen[screenConfiguration?.rawValue ?? ""]
+    }
+
+    /// Sets (or, with nil, clears) the split key shape on this screen.
+    /// `persist` writes it to the shared settings when the finger lifts.
+    func setSplitKeyAspect(_ aspect: CGFloat?, persist: Bool) {
+        let key = screenConfiguration?.rawValue ?? ""
+        if splitKeyAspectByScreen[key] != aspect {
+            splitKeyAspectByScreen[key] = aspect
+        }
+        guard persist, persistsSettings else { return }
+        Self.settingsDefaults.set(
+            splitKeyAspectByScreen.mapValues { Double($0) },
+            forKey: Self.splitKeyAspectDefaultsKey
+        )
+    }
+
+    static func storedSplitKeyAspects() -> [String: CGFloat] {
+        guard let raw = settingsDefaults.dictionary(forKey: splitKeyAspectDefaultsKey) else { return [:] }
+        var result: [String: CGFloat] = [:]
+        for (key, value) in raw {
+            guard let aspect = value as? Double, aspect.isFinite else { continue }
+            result[key] = SplitSizing.clampedAspect(CGFloat(aspect))
+        }
+        return result
+    }
+
+    /// The tallest the keyboard may be on this screen right now.
+    var tallestAllowedHeight: CGFloat {
+        min(maxHeight, displayHeightLimit ?? .greatestFiniteMagnitude)
     }
 
     static func storedSplitHalfOffsets() -> [String: SplitHalfOffsets] {
@@ -507,6 +546,7 @@ class KeyboardState: ObservableObject {
         if !isPreview {
             splitChoices = Self.storedSplitChoices()
             splitHalfOffsetsByScreen = Self.storedSplitHalfOffsets()
+            splitKeyAspectByScreen = Self.storedSplitKeyAspects()
             if Self.settingsDefaults.object(forKey: Self.splitRightRailOnRightDefaultsKey) != nil {
                 splitRightRailOnRight = Self.settingsDefaults.bool(forKey: Self.splitRightRailOnRightDefaultsKey)
             }

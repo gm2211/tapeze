@@ -126,9 +126,13 @@ struct KeyboardView: View {
         let reach = TrayReach.make(bleed: bleed)
         guard reach.total > 0 else { return (base, .zero) }
         let canvas = CGSize(width: max(viewSize.width, 1) + reach.total, height: viewSize.height)
+        // Keys with a shape the user picked keep it; the reach only moves
+        // the halves out to the tray's edges.
         let g = layoutGeometry(
             size: canvas,
-            splitOverride: TrayReach.grow(base.splitSizing, reach: reach.total, keyHeight: base.keyHeight),
+            splitOverride: state.splitKeyAspect == nil
+                ? TrayReach.grow(base.splitSizing, reach: reach.total, keyHeight: base.keyHeight)
+                : nil,
             bleed: reach.remaining(of: bleed)
         )
         return (g, reach)
@@ -177,7 +181,8 @@ struct KeyboardView: View {
         )
         /// Each split half keeps MessagEase's 78:72 keys, so whether both
         /// halves fit is judged at that size, not at the stretched one.
-        let splitKeyWidth = min(keyHeight * 78.0 / 72.0, maxKeyWidthByWidth)
+        /// A shape picked with the resize handle replaces 78:72.
+        let splitKeyWidth = min(keyHeight * (state.splitKeyAspect ?? 78.0 / 72.0), maxKeyWidthByWidth)
         // Split mode may narrow keys so a half fits under each thumb.
         let resolvedSplit = splitOverride ?? SplitSizing.resolve(
             mode: state.effectiveSplitMode,
@@ -485,7 +490,13 @@ struct KeyboardView: View {
                     .position(x: splitMirror.gridX + mainGridWidth / 2, y: topInset + mainGridHeight / 2)
 
                     if state.isRepositioningSplit {
-                        SplitRepositionOverlay(layout: splitMirror, height: totalHeight, theme: state.theme)
+                        SplitRepositionOverlay(
+                            layout: splitMirror,
+                            height: totalHeight,
+                            keySize: CGSize(width: keyWidth, height: keyHeight),
+                            showsReset: state.splitKeyAspect != nil,
+                            theme: state.theme
+                        )
                             .frame(width: totalWidth, height: totalHeight)
                             .allowsHitTesting(false)
                     }
@@ -1388,7 +1399,8 @@ struct KeyboardView: View {
         let point = frame.canvasPoint(sample)
         // The view moved under a finger that was down. The finger was still
         // read where it is on the glass; say so, and lay out again.
-        if phase == .ended || phase == .cancelled,
+        // Resizing while moving the halves moves the view on purpose.
+        if phase == .ended || phase == .cancelled, !state.isRepositioningSplit,
            let landedOrigin = frame.liveOrigin, let origin = sample.surfaceOrigin,
            hypot(origin.x - landedOrigin.x, origin.y - landedOrigin.y) > 2 {
             state.glitches.save(
@@ -1402,7 +1414,7 @@ struct KeyboardView: View {
         }
         if state.isRepositioningSplit {
             if let mirror = g.splitMirror, !state.isEmojiPickerOpen {
-                repositionTouch(touch, phase: phase, x: point.x, mirror: mirror)
+                repositionTouch(touch, phase: phase, at: point, geometry: g, mirror: mirror)
                 // Only the lift of the finger that held the globe goes on, so
                 // the gesture it started is closed without typing anything.
                 guard phase == .ended || phase == .cancelled,
@@ -2493,17 +2505,46 @@ struct KeyboardView: View {
         state.setSplitHalfOffsets(state.splitHalfOffsets, persist: true)
     }
 
-    /// One finger while repositioning, in real (unshifted) coordinates. A
-    /// finger on a half drags it sideways; a tap that doesn't drag, or a
-    /// touch between the halves, finishes.
+    /// One finger while repositioning, in canvas coordinates. A finger on
+    /// a half's corner handle resizes the keys, one elsewhere on a half drags
+    /// it sideways; "Reset shape" goes back to the automatic key shape; a tap that
+    /// doesn't drag, or a touch between the halves, finishes.
     private func repositionTouch(
         _ touch: ObjectIdentifier,
         phase: MultiTouchSurface.Phase,
-        x: CGFloat,
+        at point: CGPoint,
+        geometry g: KeyboardGeometry,
         mirror: SplitMirrorLayout
     ) {
+        let x = point.x
         switch phase {
         case .began:
+            if state.splitKeyAspect != nil,
+               let reset = SplitRepositionOverlay.resetFrame(layout: mirror, height: g.totalHeight),
+               reset.insetBy(dx: -6, dy: -6).contains(point) {
+                state.setSplitKeyAspect(nil, persist: true)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                return
+            }
+            if let isLeft = SplitRepositionOverlay.handle(at: point, layout: mirror, height: g.totalHeight) {
+                let resize = SplitResize(
+                    isLeft: isLeft,
+                    startKeyWidth: g.keyWidth,
+                    startHeight: state.effectiveKeyboardHeight,
+                    startLayoutHeight: g.totalHeight,
+                    heightRange: state.minHeight...max(state.minHeight, state.tallestAllowedHeight),
+                    widestKeyWidth: SplitSizing.widestFullKeyWidth(
+                        totalWidth: mirror.totalWidth, spacing: spacing, minimumRail: g.minimumControlExtent
+                    ),
+                    minimumRail: g.minimumControlExtent,
+                    spacing: spacing
+                )
+                repositionDrags[touch] = RepositionDrag(
+                    isLeft: isLeft, startX: x, start: mirror.offsets, isHoldFinger: false,
+                    startY: point.y, resize: resize
+                )
+                return
+            }
             guard let isLeft = mirror.isLeftHalf(atX: x) else {
                 endRepositioning()
                 return
@@ -2521,9 +2562,19 @@ struct KeyboardView: View {
             }
             guard var drag = repositionDrags[touch] else { return }
             let dx = x - drag.startX
-            if abs(dx) > holdStillnessRadius { drag.moved = true }
+            let dy = point.y - drag.startY
+            if hypot(dx, drag.resize == nil ? 0 : dy) > holdStillnessRadius { drag.moved = true }
             repositionDrags[touch] = drag
             guard drag.moved else { return }
+            if let resize = drag.resize {
+                let result = resize.result(dx: dx, dy: dy)
+                state.setSplitKeyAspect(result.aspect, persist: false)
+                if abs(state.keyboardHeight - result.height) >= 1 {
+                    state.keyboardHeight = result.height
+                }
+                return
+            }
+            // The canvas the drag started on: its halves may have resized since.
             state.setSplitHalfOffsets(
                 mirror.dragging(left: drag.isLeft, from: drag.start, by: dx),
                 persist: false
@@ -2532,7 +2583,9 @@ struct KeyboardView: View {
         case .ended, .cancelled:
             if touch == repositionHoldTouch { repositionHoldTouch = nil }
             guard let drag = repositionDrags.removeValue(forKey: touch) else { return }
-            if drag.moved {
+            if drag.resize != nil {
+                if drag.moved { state.setSplitKeyAspect(state.splitKeyAspect, persist: true) }
+            } else if drag.moved {
                 state.setSplitHalfOffsets(state.splitHalfOffsets, persist: true)
             } else if !drag.isHoldFinger, phase == .ended {
                 endRepositioning()
@@ -3069,27 +3122,70 @@ private struct RepositionDrag {
     let start: SplitHalfOffsets
     /// The finger that held the globe.
     let isHoldFinger: Bool
+    var startY: CGFloat = 0
+    /// Set when the finger landed on a corner handle: it resizes instead.
+    var resize: SplitResize? = nil
     /// Past the stillness radius: a drag, not a tap.
     var moved = false
 }
 
-/// Outlines both split halves while they can be moved, with a hint between.
+/// Outlines both split halves while they can be moved, with a hint between,
+/// a resize handle on each half's inner top corner, and "Reset shape" once
+/// the keys have a shape of their own.
 private struct SplitRepositionOverlay: View {
     let layout: SplitMirrorLayout
     let height: CGFloat
+    let keySize: CGSize
+    let showsReset: Bool
     let theme: KeyboardTheme
+
+    static let handleRadius: CGFloat = 20
+    /// A finger this close to a handle's centre takes it.
+    static let handleHitRadius: CGFloat = 32
+
+    /// Centre of each half's resize handle: the top corner nearest the middle.
+    static func handleCenter(isLeft: Bool, layout: SplitMirrorLayout) -> CGPoint {
+        let inset = handleRadius + 4
+        return isLeft
+            ? CGPoint(x: layout.leftHalf.upperBound - inset, y: inset)
+            : CGPoint(x: layout.rightHalf.lowerBound + inset, y: inset)
+    }
+
+    /// Which half's handle is under `point`: true left, false right, nil none.
+    static func handle(at point: CGPoint, layout: SplitMirrorLayout, height: CGFloat) -> Bool? {
+        for isLeft in [true, false] {
+            let c = handleCenter(isLeft: isLeft, layout: layout)
+            if hypot(point.x - c.x, point.y - c.y) <= handleHitRadius { return isLeft }
+        }
+        return nil
+    }
+
+    /// The "Reset shape" button at the foot of the middle, or nil when the
+    /// middle is too narrow for it.
+    static func resetFrame(layout: SplitMirrorLayout, height: CGFloat) -> CGRect? {
+        let gap = layout.gapMaxX - layout.gapMinX
+        guard gap >= 72 else { return nil }
+        let width = min(gap - 12, 124)
+        let h: CGFloat = 36
+        return CGRect(x: (layout.gapMinX + layout.gapMaxX - width) / 2, y: height - h - 8, width: width, height: h)
+    }
 
     var body: some View {
         let gapWidth = layout.gapMaxX - layout.gapMinX
         ZStack(alignment: .topLeading) {
             halfOutline(layout.leftHalf)
             halfOutline(layout.rightHalf)
+            handle(isLeft: true)
+            handle(isLeft: false)
 
-            let hint = VStack(spacing: 4) {
-                Image(systemName: "arrow.left.and.right")
-                    .font(.system(size: 18, weight: .semibold))
+            let hint = VStack(spacing: 3) {
                 Text("Drag a half to move it")
                     .font(.system(size: 13, weight: .semibold))
+                Text("Drag a corner to resize")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(String(format: "Keys %.0f × %.0f pt", keySize.width, keySize.height))
+                    .font(.system(size: 12).monospacedDigit())
+                    .opacity(0.8)
                 Text("Tap to finish")
                     .font(.system(size: 12))
                     .opacity(0.8)
@@ -3099,8 +3195,10 @@ private struct SplitRepositionOverlay: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
+                // Opaque, so the tool column's labels don't show through.
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(theme.keyboardBackground.opacity(0.94))
+                    .fill(theme.keyboardBackground)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
@@ -3109,11 +3207,35 @@ private struct SplitRepositionOverlay: View {
             .fixedSize()
 
             if gapWidth >= 150 {
-                hint.position(x: (layout.gapMinX + layout.gapMaxX) / 2, y: height / 2)
+                hint.position(x: (layout.gapMinX + layout.gapMaxX) / 2, y: height / 2 - (showsReset ? 20 : 0))
             } else {
-                hint.position(x: layout.leftHalf.upperBound + gapWidth / 2, y: 44)
+                hint.position(x: layout.leftHalf.upperBound + gapWidth / 2, y: 64)
+            }
+
+            if showsReset, let reset = Self.resetFrame(layout: layout, height: height) {
+                Label("Reset shape", systemImage: "arrow.uturn.backward")
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundColor(theme.keyboardBackground)
+                    .frame(width: reset.width, height: reset.height)
+                    .background(Capsule().fill(theme.tapColor))
+                    .position(x: reset.midX, y: reset.midY)
             }
         }
+    }
+
+    private func handle(isLeft: Bool) -> some View {
+        let c = Self.handleCenter(isLeft: isLeft, layout: layout)
+        return ZStack {
+            Circle().fill(theme.tapColor)
+            Image(systemName: isLeft ? "arrow.down.left.and.arrow.up.right" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(theme.keyboardBackground)
+        }
+        .frame(width: Self.handleRadius * 2, height: Self.handleRadius * 2)
+        .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+        .position(x: c.x, y: c.y)
     }
 
     private func halfOutline(_ range: ClosedRange<CGFloat>) -> some View {

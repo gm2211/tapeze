@@ -266,6 +266,31 @@ expect("keys and rail widen into the reach", "\(TrayReach.grow(base, reach: 120,
 expect("keys stop at 1.3:1", String(format: "%.1f", TrayReach.grow(base, reach: 120, keyHeight: 56).keyWidth), "72.8")
 expect("a single keyboard doesn't grow", "\(TrayReach.grow(SplitSizing(isSplit: false, keyWidth: 65, railWidth: 65), reach: 120, keyHeight: 64))", "\(SplitSizing(isSplit: false, keyWidth: 65, railWidth: 65))")
 
+print("resizing the split keys with a half's corner handle")
+// Duo landscape, 723pt: two halves of 74pt keys and rails leave 1.5 keys.
+expect("widest key that keeps a Duo split", String(format: "%.0f", SplitSizing.widestFullKeyWidth(totalWidth: 723, spacing: 2, minimumRail: 60)), "74")
+expect("narrow screens keep the rail at its minimum", String(format: "%.0f", SplitSizing.widestFullKeyWidth(totalWidth: 500, spacing: 2, minimumRail: 60)), "49")
+expect("key rows split a 240pt keyboard in four", String(format: "%.1f", KeyRows.keyHeight(totalHeight: 240, spacing: 2)), "58.5")
+expect("a short keyboard keeps a 56pt space bar", String(format: "%.1f", KeyRows.keyHeight(totalHeight: 200, spacing: 2)), "46.0")
+let resize = SplitResize(
+    isLeft: true, startKeyWidth: 56, startHeight: 240, startLayoutHeight: 240,
+    heightRange: 200...400, widestKeyWidth: 74, minimumRail: 60, spacing: 2
+)
+let tallNarrow = resize.result(dx: -24, dy: -60)
+// 60pt up: 300pt tall, 73.5pt rows. 24pt outward over three columns: 48pt keys.
+expect("up makes the keyboard taller", String(format: "%.0f", tallNarrow.height), "300")
+expect("outward narrows the keys", String(format: "%.1f", tallNarrow.keyWidth), "48.0")
+expect("the shape is saved as width:height", String(format: "%.3f", tallNarrow.aspect), "0.653")
+expect("keys never get wider than keeps the split", String(format: "%.1f", resize.result(dx: 200, dy: 0).keyWidth), "74.0")
+expect("keys never get narrower than 0.6:1", String(format: "%.2f", resize.result(dx: -200, dy: 0).aspect), "0.60")
+expect("down stops at the shortest keyboard", String(format: "%.0f", resize.result(dx: 0, dy: 100).height), "200")
+let rightResize = SplitResize(
+    isLeft: false, startKeyWidth: 56, startHeight: 240, startLayoutHeight: 240,
+    heightRange: 200...400, widestKeyWidth: 74, minimumRail: 60, spacing: 2
+)
+expect("on the right half, left is inward", String(format: "%.1f", rightResize.result(dx: -30, dy: 0).keyWidth), "66.0")
+expect("saved shapes stay in range", String(format: "%.1f", SplitSizing.clampedAspect(3)), "1.6")
+
 print("globe out-and-back toggles the split")
 func globeStroke(_ path: [CGPoint]) -> String {
     let engine = makeEngine()
