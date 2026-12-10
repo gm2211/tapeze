@@ -110,10 +110,14 @@ struct DictationOverlayView: View {
                         }
                     } else {
                         HStack(spacing: 10) {
-                            // Redrawn each frame so new words fade in as
-                            // they arrive, instead of popping in.
-                            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: model.transcript.isEmpty)) { context in
-                                Text(caption(at: context.date))
+                            // Redrawn each frame while letters are fading
+                            // in, so new words sweep in instead of popping
+                            // in; idle once they're all solid. (The waveform
+                            // re-runs this body often, which is what notices
+                            // the fade has finished.)
+                            let settled = model.wordFades.isSettled(at: Date())
+                            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: model.transcript.isEmpty || settled)) { context in
+                                Text(caption(at: settled ? .distantFuture : context.date))
                             }
                                 .font(.system(size: 15))
                                 .foregroundColor(model.transcript.isEmpty ? .secondary : .primary)
@@ -179,13 +183,32 @@ struct DictationOverlayView: View {
     private func caption(at date: Date) -> AttributedString {
         if model.isWaitingForMic { return AttributedString("Starting the mic…") }
         if model.transcript.isEmpty { return AttributedString("Listening…") }
+        // Solid words go in as one run; only the few letters still fading
+        // get a run each, so a long caption stays cheap to rebuild per frame.
         var caption = AttributedString()
+        var solid = ""
         for (index, word) in model.wordFades.words.enumerated() {
-            if index > 0 { caption += AttributedString(" ") }
-            var run = AttributedString(word.text)
-            run.foregroundColor = Color.primary.opacity(word.opacity(at: date))
-            caption += run
+            if index > 0 { solid += " " }
+            if date >= word.settled {
+                solid += word.text
+                continue
+            }
+            for (letterIndex, letter) in word.text.enumerated() {
+                let opacity = word.opacity(ofLetter: letterIndex, at: date)
+                if opacity >= 0.999 {
+                    solid.append(letter)
+                    continue
+                }
+                if !solid.isEmpty {
+                    caption += AttributedString(solid)
+                    solid = ""
+                }
+                var run = AttributedString(String(letter))
+                run.foregroundColor = Color.primary.opacity(opacity)
+                caption += run
+            }
         }
+        if !solid.isEmpty { caption += AttributedString(solid) }
         return caption
     }
 }
