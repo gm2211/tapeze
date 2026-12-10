@@ -749,6 +749,90 @@ struct SplitSizing: Equatable {
     }
 }
 
+extension SplitSizing {
+    /// Split key shapes (width:height) the resize handle may pick. Narrower
+    /// keys bring each half's middle key closer to the screen edge, under a
+    /// thumb that holds the device there; wider ones suit a centred grip.
+    static let aspectRange: ClosedRange<CGFloat> = 0.6...1.6
+
+    static func clampedAspect(_ aspect: CGFloat) -> CGFloat {
+        min(max(aspect, aspectRange.lowerBound), aspectRange.upperBound)
+    }
+
+    /// The widest split key at which two full halves (three keys and a rail
+    /// at least `minimumRail` wide each, rail as wide as a key) still leave
+    /// `SplitMirrorLayout.minimumGapInKeys` between them, so "Wide screens"
+    /// stays split and "Always" never has to squeeze the keys.
+    static func widestFullKeyWidth(totalWidth: CGFloat, spacing: CGFloat, minimumRail: CGFloat) -> CGFloat {
+        let gapKeys = SplitMirrorLayout.minimumGapInKeys
+        // Rail as wide as a key: 2 * (4k + 3s) + gap * k.
+        let railMatchesKey = (totalWidth - spacing * 6) / (8 + gapKeys)
+        if railMatchesKey >= minimumRail { return max(railMatchesKey.rounded(.down), 1) }
+        // Rail at its minimum: 2 * (3k + 3s + rail) + gap * k.
+        return max(((totalWidth - spacing * 6 - minimumRail * 2) / (6 + gapKeys)).rounded(.down), 1)
+    }
+}
+
+/// Rows of the keyboard: three key rows and a space bar one row tall (at
+/// least `minimumSpaceBarHeight`), with `spacing` between them.
+enum KeyRows {
+    static let gridRows: CGFloat = 3
+    static let minimumSpaceBarHeight: CGFloat = 56
+
+    static func keyHeight(totalHeight: CGFloat, spacing: CGFloat) -> CGFloat {
+        let byRowRatio = max((totalHeight - spacing * gridRows) / (gridRows + 1), 1)
+        let bySpaceFloor = max((totalHeight - spacing * gridRows - minimumSpaceBarHeight) / gridRows, 1)
+        return min(byRowRatio, bySpaceFloor)
+    }
+}
+
+/// Dragging a split half's corner handle: across sets the key width, up and
+/// down the keyboard's height. The result is a height and a key shape, so a
+/// later change of height keeps the shape.
+struct SplitResize: Equatable {
+    /// The handle is on this half's inner top corner.
+    let isLeft: Bool
+    let startKeyWidth: CGFloat
+    /// The keyboard height the user picked, as shown when the drag began.
+    let startHeight: CGFloat
+    /// The height the keys were laid out in then (the view may be shorter).
+    let startLayoutHeight: CGFloat
+    let heightRange: ClosedRange<CGFloat>
+    /// No wider than this, so the halves stay split at full size.
+    let widestKeyWidth: CGFloat
+    let minimumRail: CGFloat
+    let spacing: CGFloat
+
+    struct Result: Equatable {
+        let height: CGFloat
+        let aspect: CGFloat
+        let keyWidth: CGFloat
+        let keyHeight: CGFloat
+    }
+
+    /// The handle dragged `dx` right and `dy` down from where it started.
+    func result(dx: CGFloat, dy: CGFloat) -> Result {
+        let height = min(max((startHeight - dy).rounded(), heightRange.lowerBound), heightRange.upperBound)
+        let keyHeight = KeyRows.keyHeight(
+            totalHeight: startLayoutHeight + (height - startHeight), spacing: spacing
+        )
+        // The inner corner follows the finger: a rail as wide as a key widens
+        // with the three keys, one at its minimum doesn't.
+        let columns: CGFloat = startKeyWidth >= minimumRail ? 4 : 3
+        let inward = isLeft ? dx : -dx
+        let wanted = startKeyWidth + inward / columns
+        let lowest = keyHeight * SplitSizing.aspectRange.lowerBound
+        let highest = min(keyHeight * SplitSizing.aspectRange.upperBound, max(widestKeyWidth, lowest))
+        let keyWidth = min(max(wanted, lowest), highest)
+        return Result(
+            height: height,
+            aspect: SplitSizing.clampedAspect(keyWidth / keyHeight),
+            keyWidth: keyWidth,
+            keyHeight: keyHeight
+        )
+    }
+}
+
 /// How far the split keyboard reaches past the input view, into the strips
 /// of tray iOS leaves beside a landscape keyboard (about 68pt a side on a
 /// wide phone, 16% of the width, otherwise left empty). The halves start at
