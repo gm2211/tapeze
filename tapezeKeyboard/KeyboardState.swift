@@ -172,6 +172,20 @@ final class GestureTrailModel: ObservableObject {
 
 // MARK: - Key Highlight
 
+/// The mic key being held down to start dictation, and on which split half.
+struct MicHoldTarget: Equatable {
+    let position: GridPosition
+    let isMirror: Bool
+}
+
+/// The mic starts only after a hold (a casual tap used to start it by
+/// accident). While the finger rests on it, a ring fills around the mic.
+final class MicHoldModel: ObservableObject {
+    /// How long the mic key must be held to start dictation.
+    static let duration: TimeInterval = 0.8
+    @Published var target: MicHoldTarget? = nil
+}
+
 final class KeyHighlightModel: ObservableObject {
     @Published var position: GridPosition? = nil
     /// True while the pressed key is on the split keyboard's mirror half, so
@@ -500,6 +514,7 @@ class KeyboardState: ObservableObject {
     /// here re-rendered the entire keyboard twice per tap, which backed up the
     /// main thread when typing fast. Only each key's highlight observes it.
     let keyHighlight = KeyHighlightModel()
+    let micHold = MicHoldModel()
     var activeKeyPosition: GridPosition? {
         get { keyHighlight.position }
         set {

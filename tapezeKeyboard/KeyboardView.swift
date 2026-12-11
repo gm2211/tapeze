@@ -44,6 +44,10 @@ struct KeyboardView: View {
     @State private var currentKeySide: CGFloat = 1
     @State private var longPressTask: DispatchWorkItem?
     @State private var longPressTriggered = false
+    /// Starts dictation once the mic key has been held long enough.
+    @State private var micHoldTask: DispatchWorkItem?
+    /// Where the finger came down on the mic key, while it is held.
+    @State private var micHoldStart: CGPoint?
     /// The accent strip open under a held finger, if any.
     @State private var holdPicker: HoldPicker?
     /// Where the finger last settled. The hold timer restarts whenever the
@@ -1117,6 +1121,7 @@ struct KeyboardView: View {
             gestureEngine.touchBegan(at: point)
             resetGestureTrail(at: point)
             scheduleHold(at: point, delay: numberHoldDuration)
+            beginMicHold(at: point)
         case .toolColumn:
             beginToolTouch(at: point, ctx: ctx)
         case .emojiPicker:
@@ -1149,6 +1154,9 @@ struct KeyboardView: View {
                 return
             }
             gestureEngine.touchMoved(to: point)
+            if let start = micHoldStart, distance(start, point) > holdStillnessRadius * 1.5 {
+                cancelMicHold()
+            }
             if distance(holdAnchor, point) > holdStillnessRadius {
                 scheduleHold(at: point, delay: swipeHoldDuration)
             }
@@ -1170,6 +1178,7 @@ struct KeyboardView: View {
     private func finishLogicalGesture(at point: CGPoint, ctx: GestureLayoutContext) {
         let bridge = activeBridge
         cancelNumberLongPress()
+        cancelMicHold()
         activeBridge = .none
         setActiveKey(nil)
 
@@ -1310,6 +1319,7 @@ struct KeyboardView: View {
         emojiPicker.pressed = nil
         gestureEngine.touchCancelled()
         cancelNumberLongPress()
+        cancelMicHold()
         longPressTriggered = false
         holdPicker = nil
         activeBridge = .none
@@ -1754,6 +1764,11 @@ struct KeyboardView: View {
                 cornerRadius: state.keyCornerRadius
             )
         }
+        .overlay {
+            if config.specialAction == .dictation {
+                MicHoldRing(model: state.micHold, theme: state.theme, position: position, isMirror: isMirror)
+            }
+        }
         .frame(width: size, height: size)
         .position(center)
     }
@@ -1874,6 +1889,15 @@ struct KeyboardView: View {
                             theme: state.theme,
                             cornerRadius: state.keyCornerRadius
                         )
+                    }
+                    .overlay {
+                        if config.specialAction == .dictation {
+                            MicHoldRing(
+                                model: state.micHold, theme: state.theme,
+                                position: GridPosition(row: idx, col: state.commandBarOnRight ? 3 : -1),
+                                isMirror: false
+                            )
+                        }
                     }
                     .frame(width: rowHeight * 0.72, height: rowHeight * 0.72)
                     .position(
@@ -2480,6 +2504,58 @@ struct KeyboardView: View {
         longPressTask = nil
     }
 
+    // MARK: - Hold: dictation
+
+    /// The key a tap at `pos` would press, if it is the mic.
+    private func isDictationKey(_ pos: GridPosition) -> Bool {
+        if pos.col == 3 || pos.col == -1 {
+            guard let slot = DiamondSlot(commandRow: pos.row) else { return false }
+            return KeyboardLayoutData.diamondConfig(slot, layer: state.currentLayer).specialAction == .dictation
+        }
+        let grid = state.currentGrid
+        guard grid.indices.contains(pos.row), grid[pos.row].indices.contains(pos.col) else { return false }
+        return grid[pos.row][pos.col].specialAction == .dictation
+    }
+
+    /// A finger that lands on the mic fills a ring around it; holding it
+    /// still until the ring closes starts dictation. Lifting or sliding off
+    /// first cancels, and the lift types nothing.
+    private func beginMicHold(at point: CGPoint) {
+        cancelMicHold()
+        guard case .tap(let pos) = gestureEngine.provisionalResult(at: point),
+              isDictationKey(pos) else { return }
+        micHoldStart = point
+        state.micHold.target = MicHoldTarget(position: pos, isMirror: gestureHalfIsMirror)
+        let task = DispatchWorkItem {
+            let now = touchSequencer.lastPoint ?? point
+            guard gestureEngine.hasActiveGesture, activeBridge == .none, !longPressTriggered,
+                  micHoldStart != nil,
+                  case .tap(let still) = gestureEngine.provisionalResult(at: now), still == pos else {
+                cancelMicHold()
+                return
+            }
+            cancelMicHold()
+            cancelNumberLongPress()
+            longPressTriggered = true
+            gestureEngine.touchCancelled()
+            state.gestureTrailPoints = []
+            setActiveKey(nil)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onDictation?()
+        }
+        micHoldTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + MicHoldModel.duration, execute: task)
+    }
+
+    private func cancelMicHold() {
+        micHoldTask?.cancel()
+        micHoldTask = nil
+        micHoldStart = nil
+        if state.micHold.target != nil {
+            state.micHold.target = nil
+        }
+    }
+
     // MARK: - Moving the split halves
 
     /// Holding the globe: the halves follow the finger until a tap that
@@ -2916,7 +2992,9 @@ struct KeyboardView: View {
         case .clipboard:
             pasteFromClipboard()
         case .dictation:
-            onDictation?()
+            // A tap on the mic does nothing: it starts only once held
+            // (`beginMicHold`), since casual taps kept starting it.
+            break
         }
     }
 
@@ -3282,6 +3360,49 @@ private struct LatticeHitLayout: Equatable {
 /// Renders `content` with whether `position` is the pressed key. It listens to
 /// the highlight on its own, so a press re-renders only the key it lands on
 /// and the key it leaves, not the whole keyboard.
+/// The ring that fills around the mic while it is held, closing when
+/// dictation starts. Only the copy under the finger fills.
+private struct MicHoldRing: View {
+    @ObservedObject var model: MicHoldModel
+    let theme: KeyboardTheme
+    let position: GridPosition
+    let isMirror: Bool
+    @State private var progress: CGFloat = 0
+
+    private var isHeld: Bool {
+        model.target == MicHoldTarget(position: position, isMirror: isMirror)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height) * 0.66
+            let line = max(side * 0.08, 2)
+            ZStack {
+                Circle()
+                    .stroke(theme.specialTextColor.opacity(0.18), lineWidth: line)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(theme.tapColor, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: side, height: side)
+            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            .opacity(isHeld ? 1 : 0)
+        }
+        .allowsHitTesting(false)
+        .onChange(of: isHeld) { held in
+            if held {
+                progress = 0
+                withAnimation(.linear(duration: MicHoldModel.duration)) { progress = 1 }
+            } else {
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { progress = 0 }
+            }
+        }
+    }
+}
+
 private struct ActiveKeyReader<Content: View>: View {
     let highlight: KeyHighlightModel
     let position: GridPosition
