@@ -20,7 +20,8 @@ const uri = f => `data:image/png;base64,${fs.readFileSync(path.join(RAW, f)).toS
 const SIZE = { portrait: [1320, 2868], landscape: [2868, 1320] };
 const srcCache = {};
 const src = f => (srcCache[f] ||= uri(f));
-const rounded = `data:font/ttf;base64,${fs.readFileSync('/System/Library/Fonts/SFNSRounded.ttf').toString('base64')}`;
+const FONT = process.env.ROUNDED_FONT || '/System/Library/Fonts/SFNSRounded.ttf';
+const rounded = fs.existsSync(FONT) ? `data:font/ttf;base64,${fs.readFileSync(FONT).toString('base64')}` : '';  // falls back to the system sans
 
 // Raw-capture geometry (portrait app shots): the keyboard preview and its parts.
 const KB = [48, 1864, 1224, 884];        // whole keyboard
@@ -41,6 +42,7 @@ const THEMES = {
   mint:  { bg: 'linear-gradient(180deg,#f1fbf8 0%,#dff2ee 60%,#c9e7e1 100%)', hc: '#0f2e2b', ac: '#12877b', sc: '#47625e', card: '#ffffff', line: '#12877b' },
   sky:   { bg: 'linear-gradient(180deg,#f2f5fd 0%,#dde4f5 60%,#c9d4ee 100%)', hc: '#15203c', ac: '#2f62e8', sc: '#4b5878', card: '#ffffff', line: '#2f62e8' },
   sand:  { bg: 'linear-gradient(180deg,#fcf6ee 0%,#f2e4d0 60%,#e8d3b6 100%)', hc: '#3a2513', ac: '#c4612a', sc: '#6c5541', card: '#ffffff', line: '#c4612a' },
+  dusk:  { bg: 'radial-gradient(130% 70% at 50% 0%,#2b3a8f 0%,#141a3d 55%,#0a0d1f 100%)', hc: '#ffffff', ac: '#9fc1ff', sc: '#c7cdf0', card: 'rgba(255,255,255,.08)', line: '#9fc1ff' },
   ember: { bg: 'radial-gradient(130% 70% at 50% 0%,#3a2c1a 0%,#1a1510 55%,#0c0b09 100%)', hc: '#fbe7c6', ac: '#f3b45e', sc: '#c8b597', card: 'rgba(255,255,255,.07)', line: '#f3b45e' },
 };
 
@@ -52,57 +54,42 @@ function header(th, kick, title, sub) {
 }
 
 // Body content sits from y≈880 down; the header takes 200..~840.
-const pill = (th, text, x, y, { size = 44, solid = false, center = false } = {}) =>
-  `<div class="pill${center ? ' c' : ''}" style="left:${x}px;top:${y}px;font-size:${size}px;` +
-  (solid ? `background:${th.ac};color:${th.card === '#ffffff' ? '#fff' : '#0b1418'}` : `background:${th.card};color:${th.hc}`) + `">${text}</div>`;
+const pill = (th, text, x, y, { size = 44, solid = false, center = false, style = '' } = {}) =>
+  `<div class="pill${center ? ' c' : ''}" style="left:${x}px;top:${y}px;font-size:${size}px;z-index:5;` +
+  (solid ? `background:${th.ac};color:${th.card === '#ffffff' ? '#fff' : '#0b1418'}` : `background:${th.card};color:${th.hc}`) + `;${style}">${text}</div>`;
 
 const arrowDefs = (id, color) => `<defs><marker id="${id}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker></defs>`;
 const svg = inner => `<svg class="ov" width="1320" height="2868" viewBox="0 0 1320 2868">${inner}</svg>`;
 
 const SHOTS = {
-  // 1. The promise, and the three moves.
+  // 1. The promise: one key under a loupe, tap vs swipe.
   '01-nine-keys': () => {
     const th = THEMES.navy;
-    const s = 1, L = 48, T = 1060;                          // keyboard placed at native size
+    const s = 1, L = 48, T = 2868 - 110 - KB[3];               // keyboard at native size, at the bottom
     const P = (x, y) => [L + (x - KB[0]) * s, T + (y - KB[1]) * s];
-    const [ax, ay] = P(444, 1974), [ox, oy] = P(682, 2196), [tx, ty] = P(444, 2420);
-    const badge = (n, x, y) => `<circle cx="${x}" cy="${y}" r="34" fill="${th.ac}"/><text x="${x}" y="${y + 14}" text-anchor="middle" class="bn">${n}</text>`;
-    const marks = svg(arrowDefs('a1', th.ac) +
-      `<circle cx="${ax}" cy="${ay}" r="62" fill="none" stroke="${th.ac}" stroke-width="7"/><circle cx="${ax}" cy="${ay}" r="88" fill="none" stroke="${th.ac}" stroke-width="4" opacity=".45"/>` +
-      `<line x1="${ox + 6}" y1="${oy - 6}" x2="${ox + 112}" y2="${oy - 104}" stroke="${th.ac}" stroke-width="9" stroke-linecap="round" marker-end="url(#a1)"/>` +
-      `<path d="M ${tx + 4} ${ty - 70} C ${tx + 95} ${ty - 72}, ${tx + 92} ${ty + 70}, ${tx} ${ty + 70} C ${tx - 92} ${ty + 70}, ${tx - 96} ${ty - 60}, ${tx - 8} ${ty - 72}" fill="none" stroke="${th.ac}" stroke-width="7" stroke-linecap="round" marker-end="url(#a1)"/>` +
-      badge(1, ax - 92, ay - 74) + badge(2, ox + 160, oy - 66) + badge(3, tx - 104, ty - 80));
-    const card = (n, big, small, x) => `<div class="step" style="left:${x}px;top:2100px;background:${th.card}"><div class="sn" style="background:${th.ac}">${n}</div><div class="sb" style="color:${th.hc}">${big}</div><div class="ss" style="color:${th.sc}">${small}</div></div>`;
+    const O = [682, 2196], Pk = [745, 2136], R = 140, D = 520, LX = 730, LY = 920;
+    const z = D / (2 * R), Z = (x, y) => [LX + (x - O[0] + R) * z, LY + (y - O[1] + R) * z];
+    const [ox, oy] = P(...O), [cx, cy] = Z(...O), [px, py] = Z(...Pk);
+    const loupe = `<div class="crop" style="left:${LX}px;top:${LY}px;width:${D}px;height:${D}px;border-radius:50%;box-shadow:0 0 0 10px ${th.ac},0 50px 120px rgba(0,0,0,.5);z-index:3">` +
+      `<img src="${src('01-messages-light.png')}" style="width:${1320 * z}px;left:${-(O[0] - R) * z}px;top:${-(O[1] - R) * z}px"></div>`;
+    const lead = (x1, y1, x2, y2, c) => `<path d="M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}" stroke="${c}" stroke-width="7" fill="none"/><circle cx="${x2}" cy="${y2}" r="16" fill="${c}"/>`;
+    const gold = '#ffd166';
     return { th, body:
-      `<div class="bubble" style="top:900px">Hey! Are we still on for tonight?</div>` +
-      crop('01-messages-light.png', KB, s, { left: L, top: T, radius: 54, cls: 'glow' }) + marks +
-      card(1, 'Tap', 'for the big letter', 60) + card(2, 'Swipe', 'toward a small one', 470) + card(3, 'Loop', 'for a capital', 880) +
-      `<div class="foot" style="top:2520px;color:${th.sc}">Undo, paste, emoji and dictation, right beside the keys.</div>`,
-      head: header(th, 'TAPEZE KEYBOARD', 'Nine keys.|*Every letter.*', 'A whole keyboard under one thumb.') };
+      svg(`<path d="M ${ox - 66} ${oy} L ${LX + 40} ${LY + D / 2 + 90} L ${LX + D - 40} ${LY + D / 2 + 90} L ${ox + 66} ${oy} Z" fill="${th.ac}" opacity=".18"/>`) +
+      crop('01-messages-light.png', KB, s, { left: L, top: T, radius: 54, cls: 'glow' }) +
+      svg(`<circle cx="${ox}" cy="${oy}" r="66" fill="none" stroke="${th.ac}" stroke-width="8"/>`) + loupe +
+      `<svg class="ov" style="z-index:4" width="1320" height="2868">${arrowDefs('a1', gold)}` +
+      `<line x1="${cx + 10}" y1="${cy - 10}" x2="${cx + (px - cx) * .74}" y2="${cy + (py - cy) * .74}" stroke="${gold}" stroke-width="14" stroke-linecap="round" marker-end="url(#a1)"/>` +
+      lead(400, LY + 120, px, py - 4, gold) + lead(420, LY + 400, cx - 40, cy + 34, th.ac) + `</svg>` +
+      pill(th, 'Swipe ↗ <span style="opacity:.65">p</span>', 90, LY + 72, { solid: true, style: `background:${gold}` }) +
+      pill(th, 'Tap <span style="opacity:.65">o</span>', 220, LY + 352, { solid: true }) +
+      `<div class="bubble" style="top:${T - 170}px">Hey! Are we still on for tonight?</div>`,
+      head: header(th, 'TAPEZE KEYBOARD', 'Nine keys.|*Every letter.*', 'Tap a big letter.|Swipe toward a small one.') };
   },
 
-  // 2. How a key holds nine characters.
-  '02-swipe': () => {
+  // 2. Capitals by drawing a loop.
+  '02-capitals': () => {
     const th = THEMES.mint;
-    const s = 4.0, w = O_KEY[2] * s, L = (1320 - w) / 2, T = 990;
-    const cx = L + (682 - O_KEY[0]) * s, cy = T + (2196 - O_KEY[1]) * s;
-    const dirs = [[-66, -60], [0, -72], [64, -60], [-80, 0], [78, 0], [-66, 60], [0, 72], [64, 60]];
-    const arrows = dirs.map(([dx, dy]) => {
-      const d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
-      return `<line x1="${cx + ux * 26 * s}" y1="${cy + uy * 26 * s}" x2="${cx + ux * (d - 30) * s}" y2="${cy + uy * (d - 30) * s}" stroke="#ffffff" stroke-opacity=".9" stroke-width="10" stroke-linecap="round" marker-end="url(#a2)"/>`;
-    }).join('');
-    const chip = (a, b, x) => `<div class="ex" style="left:${x}px;top:2200px;background:${th.card}"><span style="color:${th.sc}">${a}</span><b style="color:${th.ac}">${b}</b></div>`;
-    return { th, body:
-      crop('01-messages-light.png', O_KEY, s, { left: L, top: T, radius: 110, cls: 'shadow' }) +
-      svg(arrowDefs('a2', '#ffffff') + arrows) +
-      chip('tap', 'o', 70) + chip('↖', 'q', 380) + chip('↓', 'd', 690) + chip('→', 'b', 1000) +
-      `<div class="foot" style="top:2480px;color:${th.sc}">No long-press. No hunting for tiny keys.</div>`,
-      head: header(th, 'HOW IT WORKS', 'Swipe toward|*the letter.*', 'Each key holds a big letter and up to|eight small ones. Flick toward the one you want.') };
-  },
-
-  // 3. Capitals by drawing a loop.
-  '03-capitals': () => {
-    const th = THEMES.sky;
     const s = 3.7, w = T_KEY[2] * s, L = (1320 - w) / 2, T = 960;
     return { th, body:
       crop('02-trail.png', T_KEY, s, { left: L, top: T, radius: 110, cls: 'shadow' }) +
@@ -111,9 +98,9 @@ const SHOTS = {
       head: header(th, 'CAPITALS', 'Draw a loop|*for a capital.*', 'Circle any key and its letter|comes out upper case.') };
   },
 
-  // 4. The numbers layer on the same nine keys.
-  '04-numbers': () => {
-    const th = THEMES.sand;
+  // 3. The numbers layer on the same nine keys.
+  '03-numbers': () => {
+    const th = THEMES.navy;
     const s1 = 0.74, L1 = 70, T1 = 1020, s2 = 1.2, L2 = 400, T2 = 1450;
     const [dx, dy] = [L1 + (800 - GRID[0]) * s1, T1 + (2084 - GRID[1]) * s1];   // the 123 key
     const sym = (t, x) => `<div class="ex" style="left:${x}px;top:2440px;background:${th.card}"><b style="color:${th.hc}">${t}</b></div>`;
@@ -128,20 +115,44 @@ const SHOTS = {
       head: header(th, 'NUMBERS & SYMBOLS', 'Numbers in|*one tap.*', 'Tap 123 and the same nine keys|hold digits and symbols.') };
   },
 
-  // 5. The tool column, and choosing what goes in it.
-  '05-tools': () => {
-    const th = THEMES.navy;
-    const s = 1.62, L = 60, T = 960;
+  // 4. The tool column, each tool labelled.
+  '04-tools': () => {
+    const th = THEMES.mint;
+    const box = [48, 1864, 560, 884], s = 1.42, L = 500, T = 940;
+    const P = (x, y) => [L + (x - box[0]) * s, T + (y - box[1]) * s];
+    const items = [['Undo', 2065], ['Redo', 2280], ['Paste', 2510], ['Copy', 2700]];
+    const lines = items.map(([, y]) => { const [x2, y2] = P(186, y); return `<path d="M 430 ${y2} L ${x2 - 60} ${y2}" stroke="${th.ac}" stroke-width="7"/><circle cx="${x2 - 60}" cy="${y2}" r="16" fill="${th.ac}"/>`; }).join('');
+    const tags = items.map(([t, y]) => pill(th, t, 440, P(186, y)[1] - 46, { solid: true, style: 'transform:translateX(-100%)' })).join('');
+    const chips = ['😂 ❤️ 👍 Your top emoji', 'Pinned emoji', 'Hide keyboard', 'Drag to reorder'];
     return { th, body:
-      crop('01-messages-light.png', COLUMN, s, { left: L, top: T, radius: 60, cls: 'glow' }) +
-      crop('04-tool-column.png', [0, 190, 1320, 2300], 0.6, { left: 520, top: 1010, radius: 64, cls: 'shadow' }) +
-      `<div class="foot" style="top:2520px;color:${th.sc}">Pin your favorite emoji, or let the<br>ones you use most fill in.</div>`,
-      head: header(th, 'TOOLS', 'Undo, paste,|*emoji.*', 'A column of tools beside the keys.|You choose what goes in it.') };
+      crop('01-messages-light.png', box, s, { left: L, top: T, radius: 60, cls: 'glow' }) +
+      `<svg class="ov" style="z-index:4" width="1320" height="2868">${lines}</svg>` + tags +
+      `<div class="chips" style="top:2330px">${chips.map(c => `<span style="background:${th.card};color:${th.hc}">${c}</span>`).join('')}</div>`,
+      head: header(th, 'TOOL COLUMN', 'Undo, paste,|*emoji.*', 'Your tools sit right beside the keys.|You choose what goes in the column.') };
+  },
+
+  // 5. The space bar as a trackpad.
+  '05-trackpad': () => {
+    const th = THEMES.navy;
+    const box = [336, 2536, 696, 204], s = 1.68, L = (1320 - box[2] * s) / 2, T = 1820;
+    const [sx, sy] = [L + (684 - box[0]) * s, T + (2650 - box[1]) * s];
+    const caret = `<i style="display:inline-block;width:6px;height:56px;background:${th.ac};vertical-align:-10px;margin:0 3px;border-radius:3px"></i>`;
+    const rows = [['Flick', 'one letter', 'M 0 0 h 110', 'see|you at 7'], ['Back & forth', 'one word', 'M 0 0 h 120 M 120 0 h -90', 'see you|at 7'],
+      ['Hold & slide', 'anywhere', 'M 0 0 c 60 -40 120 40 180 0 s 120 -30 180 0', 'see you at 7|']];
+    const html = rows.map(([t, d, path, txt], i) => `<div class="row" style="top:${900 + i * 230}px;background:${th.card}">
+      <div style="position:absolute;left:44px;top:34px;font:800 56px R;color:${th.hc}">${t}</div><div style="position:absolute;left:44px;top:108px;font:500 40px R;color:${th.sc}">${d}</div>
+      <svg style="position:absolute;left:410px;top:56px" width="400" height="90" viewBox="-20 -45 400 90"><path d="${path}" stroke="${th.ac}" stroke-width="12" fill="none" stroke-linecap="round"/><circle r="22" fill="${th.ac}"/></svg>
+      <div style="position:absolute;right:36px;top:60px;font:600 46px R;color:${th.hc};background:rgba(0,0,0,.35);padding:12px 26px;border-radius:22px;white-space:nowrap">${txt.replace('|', caret)}</div></div>`).join('');
+    const gold = '#ffd166';
+    return { th, body: html +
+      crop('01-messages-light.png', box, s, { left: L, top: T, radius: 54, cls: 'glow' }) +
+      `<svg class="ov" style="z-index:4" width="1320" height="2868">${arrowDefs('a6', gold)}<line x1="${sx - 380}" y1="${sy - 30}" x2="${sx + 380}" y2="${sy - 30}" stroke="${gold}" stroke-width="16" stroke-linecap="round" marker-start="url(#a6)" marker-end="url(#a6)"/><circle cx="${sx}" cy="${sy - 30}" r="56" fill="${gold}" fill-opacity=".35" stroke="${gold}" stroke-width="8"/></svg>` +
+      `<div class="foot" style="top:2300px;color:${th.sc}">No long-press needed.</div>`, head: header(th, 'SPACE BAR', 'A trackpad|*under your thumb.*', 'Slide the space bar to move the cursor.|No more poking at text.') };
   },
 
   // 6. Themes and fonts.
   '06-themes': () => {
-    const th = THEMES.ember;
+    const th = THEMES.mint;
     const KEYS = [332, 1864, 940, 884];   // letter keys plus backspace and return
     const lay = (f, name, i) => crop(f, KEYS, 1, { left: 40 + i * 130, top: 930 + i * 300, radius: 48, cls: 'shadow' }) +
       pill(th, name, 40 + i * 130 + 690, 930 + i * 300 + 36, { size: 36 });
@@ -153,7 +164,7 @@ const SHOTS = {
 
   // 7. The layout editor.
   '07-layout': () => {
-    const th = THEMES.sky;
+    const th = THEMES.navy;
     const w = 1060, s = (w - 52) / 1320, L = 130, T = 860;
     const at = (x, y) => [L + 26 + x * s, T + 26 + y * s];
     const [kx, ky] = at(625, 875);
@@ -169,7 +180,7 @@ const SHOTS = {
 
   // 8. The split keyboard in landscape.
   '08-split': () => {
-    const th = THEMES.navy;
+    const th = THEMES.mint;
     const cr = [236, 360, 2396, 880], s = 0.53, L = (1320 - cr[2] * s) / 2, T = 1480;
     const X = x => L + (x - cr[0]) * s;
     const top = T + cr[3] * s + 50;
@@ -187,7 +198,7 @@ const SHOTS = {
 function html(id, H) {
   const { th, body, head } = SHOTS[id]();
   return `<html><head><style>
-@font-face{font-family:R;src:url(${rounded})}
+${rounded ? `@font-face{font-family:R;src:url(${rounded})}` : ''}
 *{margin:0;box-sizing:border-box}
 body{width:1320px;height:${H}px;overflow:hidden;position:relative;background:${th.bg};font-family:R,-apple-system,sans-serif}
 .kick{position:absolute;top:190px;left:0;right:0;text-align:center;font:700 46px R;letter-spacing:9px}
@@ -210,6 +221,8 @@ body{width:1320px;height:${H}px;overflow:hidden;position:relative;background:${t
 .dev{position:absolute;padding:26px;border-radius:130px;background:#0b0b0c;box-shadow:0 60px 140px rgba(0,0,0,.45),0 0 0 5px #3a3a3e inset}
 .dev .scr{position:relative;border-radius:104px}
 .dev.land{border-radius:110px}.dev.land .scr{border-radius:86px}
+.row{position:absolute;left:80px;width:1160px;height:200px;border-radius:48px;border:2px solid rgba(255,255,255,.12)}
+.chips{position:absolute;left:60px;right:60px;text-align:center}.chips span{display:inline-block;margin:12px;padding:22px 38px;border-radius:60px;font:600 42px R}
 .zone{position:absolute;text-align:center;padding-top:26px;border-top:6px solid;font:700 44px R}
 </style></head><body>${head}${body}</body></html>`;
 }
