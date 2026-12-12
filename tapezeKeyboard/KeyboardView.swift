@@ -3631,22 +3631,22 @@ struct MultiTouchSurface: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .began)
+            report(touches, .began, event)
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .moved)
+            report(touches, .moved, event)
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .ended)
+            report(touches, .ended, event)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .cancelled)
+            report(touches, .cancelled, event)
         }
 
-        private func report(_ touches: Set<UITouch>, _ phase: Phase) {
+        private func report(_ touches: Set<UITouch>, _ phase: Phase, _ event: UIEvent?) {
             // Fingers that change in the same frame are replayed oldest first.
             let space = reportingSpace ?? self
             let live = event?.allTouches.map { Set($0.map(ObjectIdentifier.init)) }

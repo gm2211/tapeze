@@ -1985,7 +1985,8 @@ do {
     sequencer = TouchSequencer<Int>()
     run(1, .began, 680, key, 10)
     expect("a finger UIKit still tracks is kept", sequencer.dropLostPrimary(live: [1, 2], at: 10.5) == nil ? "kept" : "dropped", "kept")
-    expect("nothing to drop when no gesture is open", TouchSequencer<Int>().dropLostPrimary(live: [], at: 1) == nil ? "none" : "dropped", "none")
+    var idle = TouchSequencer<Int>()
+    expect("nothing to drop when no gesture is open", idle.dropLostPrimary(live: [], at: 1) == nil ? "none" : "dropped", "none")
 
     var frames = TouchFrames<Int, CGFloat>()
     frames.began(1, in: 1)
