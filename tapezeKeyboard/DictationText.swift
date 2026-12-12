@@ -200,6 +200,12 @@ struct DictationEditBuffer: Equatable {
         deleteBackward(Self.wordSpan(Array(beforeCursor.reversed())))
     }
 
+    /// Deletes the last piece of the word before the cursor, stopping at
+    /// symbols: see `WordPart`.
+    mutating func deleteWordPartBackward() {
+        deleteBackward(WordPart.lengthBeforeCursor(beforeCursor))
+    }
+
     mutating func moveCursor(by offset: Int) {
         cursor = min(max(cursor + offset, 0), text.count)
     }
@@ -222,6 +228,44 @@ struct DictationEditBuffer: Equatable {
         while index < characters.count, characters[index].isWhitespace { index += 1 }
         while index < characters.count, !characters[index].isWhitespace { index += 1 }
         return index
+    }
+}
+
+/// What a short swipe on backspace deletes: the last run of letters and
+/// digits, or the last run of symbols, so "me@x.com" goes "me@x." then
+/// "me@x" then "me@" then "me". Spaces after it go with it, as with a whole
+/// word ("one two " goes to "one "). An apostrophe between letters stays in
+/// the word, so "don't" goes in one swipe. A line break is deleted on its
+/// own. Lives here because this file builds into both the app and the
+/// keyboard, and into the text tests.
+enum WordPart {
+    /// Characters to delete from the end of `text`; at least 1 unless
+    /// `text` is empty.
+    static func lengthBeforeCursor(_ text: String) -> Int {
+        let characters = Array(text)
+        guard !characters.isEmpty else { return 0 }
+        var index = characters.count
+        while index > 0, characters[index - 1].isWhitespace, characters[index - 1] != "\n" {
+            index -= 1
+        }
+        guard index > 0, !characters[index - 1].isWhitespace else {
+            return max(characters.count - index, 1)
+        }
+        let inWord = isWordCharacter(characters, index - 1)
+        while index > 0,
+              !characters[index - 1].isWhitespace,
+              isWordCharacter(characters, index - 1) == inWord {
+            index -= 1
+        }
+        return characters.count - index
+    }
+
+    private static func isWordCharacter(_ characters: [Character], _ index: Int) -> Bool {
+        let character = characters[index]
+        if character.isLetter || character.isNumber { return true }
+        guard character == "'" || character == "\u{2019}",
+              index > 0, index + 1 < characters.count else { return false }
+        return characters[index - 1].isLetter && characters[index + 1].isLetter
     }
 }
 
