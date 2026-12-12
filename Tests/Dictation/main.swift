@@ -237,5 +237,37 @@ do {
     check(burst.words.last!.sweepEnd.timeIntervalSince(t0) <= WordFades.maxLag + 0.05, "a burst keeps up with the recognizer")
 }
 
+do {
+    // A short backspace swipe deletes back to the nearest symbol.
+    func swipes(_ start: String) -> [String] {
+        var text = start
+        var steps: [String] = []
+        while !text.isEmpty {
+            let count = WordPart.lengthBeforeCursor(text)
+            guard count > 0 else { break }
+            text.removeLast(count)
+            steps.append(text)
+        }
+        return steps
+    }
+    equal(swipes("me@x.com"), ["me@x.", "me@x", "me@", "me", ""], "email goes a piece at a time")
+    equal(swipes("well-known"), ["well-", "well", ""], "hyphen stops the swipe")
+    equal(swipes("snake_case_name"), ["snake_case_", "snake_case", "snake_", "snake", ""], "underscore stops the swipe")
+    equal(swipes("say hello "), ["say ", ""], "trailing spaces go with the word before them")
+    equal(swipes("wait... "), ["wait", ""], "a run of symbols goes together, with its spaces")
+    equal(swipes("I don't"), ["I ", ""], "an apostrophe inside a word keeps it whole")
+    equal(swipes("'quoted'"), ["'quoted", "'", ""], "quotes around a word are symbols")
+    equal(swipes("line\n"), ["line", ""], "a line break goes on its own")
+    equal(swipes("a\n  "), ["a\n", "a", ""], "spaces after a line break go first, then the break")
+    equal(swipes("v2.0"), ["v2.", "v2", ""], "digits count as word characters")
+    equal(swipes("café"), [""], "accented letters stay in the word")
+    equal(swipes("hi 👋👋"), ["hi ", ""], "emoji are symbols")
+    equal(WordPart.lengthBeforeCursor(""), 0, "nothing to delete in an empty field")
+
+    var buffer = DictationEditBuffer(text: "mail me@x.com")
+    buffer.deleteWordPartBackward()
+    equal(buffer.text, "mail me@x.", "dictation editor deletes a piece too")
+}
+
 print("\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

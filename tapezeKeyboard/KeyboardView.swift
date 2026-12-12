@@ -9,6 +9,10 @@ struct KeyboardView: View {
     let onCharacter: (String) -> Void
     let onBackspace: () -> Void
     let onDeleteWord: () -> Void
+    /// A short swipe on backspace: deletes back to the nearest symbol
+    /// instead of the whole word (see `WordPart`). Holds and swipe-and-return
+    /// still delete whole words.
+    var onDeleteWordPart: (() -> Void)? = nil
     let onDeleteLine: () -> Void
     let onEnter: () -> Void
     let onMoveCursor: (Int) -> Void
@@ -1278,7 +1282,7 @@ struct KeyboardView: View {
                         onBackspace
                     )
                 case .word:
-                    onDeleteWord()
+                    (onDeleteWordPart ?? onDeleteWord)()
                 case .cancel:
                     break
                 }
@@ -3010,7 +3014,7 @@ struct KeyboardView: View {
         guard pos.row >= 0 && pos.row < commands.count else { return false }
         guard commands[pos.row].specialAction == .backspace else { return false }
 
-        onDeleteWord()
+        (onDeleteWordPart ?? onDeleteWord)()
         return true
     }
 

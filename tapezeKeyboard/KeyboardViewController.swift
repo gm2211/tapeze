@@ -76,6 +76,14 @@ class KeyboardViewController: UIInputViewController {
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
             },
+            onDeleteWordPart: { [weak self] in
+                self?.noteKeystroke()
+                if self?.editDictation({ $0.deleteWordPartBackward() }) == true { return }
+                self?.dictationWillType()
+                self?.keyboardState.glitches.deleted()
+                self?.deletePreviousWordPart()
+                self?.scheduleInputContextUpdate()
+            },
             onDeleteLine: { [weak self] in
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteToStart() }) == true { return }
@@ -1232,6 +1240,13 @@ class KeyboardViewController: UIInputViewController {
         }
 
         deleteBackward(times: max(deleteCount, 1))
+    }
+
+    /// A short swipe on backspace: back to the nearest symbol, not the
+    /// whole word, so "me@x.com" loses "com" first.
+    private func deletePreviousWordPart() {
+        let context = textDocumentProxy.documentContextBeforeInput ?? ""
+        deleteBackward(times: max(WordPart.lengthBeforeCursor(context), 1))
     }
 
     /// Moves the insertion point to the start of the previous word (left) or

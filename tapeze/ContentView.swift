@@ -136,6 +136,9 @@ struct ContentView: View {
                             if !testText.isEmpty { testText.removeLast() }
                         },
                         onDeleteWord: deletePreviousPreviewWord,
+                        onDeleteWordPart: {
+                            testText.removeLast(min(WordPart.lengthBeforeCursor(testText), testText.count))
+                        },
                         onDeleteLine: deleteCurrentPreviewLine,
                         onEnter: { testText += "\n" },
                         onMoveCursor: { _ in },
