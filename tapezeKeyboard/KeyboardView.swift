@@ -79,6 +79,12 @@ struct KeyboardView: View {
     /// keyboard's mirror half, so it is read as the same spot on the primary
     /// half. Fixed at touchdown so a swipe keeps its direction and length.
     @State private var splitTouchOffsets: [ObjectIdentifier: CGFloat] = [:]
+    /// While a gesture is finished because the next finger landed: how long
+    /// its own finger had been silent, for the glitch report.
+    @State private var rolloverSilence: TimeInterval?
+    /// A finger silent this long when the next one lands has probably
+    /// lifted without its lift reaching the keyboard.
+    static let silentFingerThreshold: TimeInterval = 0.6
     /// The layout each finger landed in, kept until it lifts. A reference so
     /// touches never re-render the keyboard.
     @State private var touchFrames = TouchFrameStore()
@@ -980,12 +986,17 @@ struct KeyboardView: View {
         // when it is on the right; the right half's when it is on the left.
         let railOnRight = onMirror ? state.splitRightRailOnRight : state.commandBarOnRight
         let sinceKeyLift = touchSequencer.lastKeyLiftTime.map { time - $0 }
+        // How long the finger already down had been silent, for the report.
+        let earlierSilence = phase == .began && touchSequencer.isActive
+            ? time - touchSequencer.lastSampleTime
+            : nil
+        let landingZone = bridge(at: point, ctx: ctx).landingZone
         let steps = touchSequencer.handle(
             touch,
             phase: sequencerPhase,
             at: point,
             landing: TouchLanding(
-                zone: bridge(at: point, ctx: ctx).landingZone,
+                zone: landingZone,
                 onMirror: onMirror,
                 radius: radius,
                 edgeOnInnerSide: isSplit && railOnRight != onMirror
@@ -1003,6 +1014,17 @@ struct KeyboardView: View {
                 kind: "two contacts"
             )
         }
+        // Backspace or return pressed while a finger that has stopped
+        // reporting holds the keys: the press does nothing, whatever comes
+        // next, so it is saved now rather than only if a character follows.
+        if state.glitches.isEnabled, touchSequencer.lastNote == .ignoredNew,
+           landingZone == .edgeControl, let silence = earlierSilence,
+           silence >= Self.silentFingerThreshold {
+            state.glitches.save(
+                String(format: "A press on backspace or return was ignored because a finger on the keys was still down, silent for %.1fs", silence),
+                kind: "edge ignored beside silent finger"
+            )
+        }
         for step in steps {
             // A step finishing the earlier finger's gesture keeps that
             // finger's half; a new gesture takes the half it landed on.
@@ -1017,7 +1039,12 @@ struct KeyboardView: View {
             case .move(let point):
                 continueLogicalGesture(at: point, ctx: ctx)
             case .finish(let point):
+                // Finished by the next finger landing, not by its own lift.
+                if phase == .began, let silence = earlierSilence {
+                    rolloverSilence = silence
+                }
                 finishLogicalGesture(at: point, ctx: ctx)
+                rolloverSilence = nil
             case .abandon:
                 abandonStaleGesture()
             }
@@ -1407,6 +1434,9 @@ struct KeyboardView: View {
         phase: MultiTouchSurface.Phase,
         sample: MultiTouchSurface.Sample
     ) {
+        if let live = sample.liveTouches {
+            forgetLostTouches(live: live, current: touch, time: sample.time)
+        }
         // A finger is read in the layout it landed in until it lifts. The
         // layout depends on the strips beside the input view, which are
         // re-measured on every layout pass; read afresh for each sample, a
@@ -1530,6 +1560,44 @@ struct KeyboardView: View {
                 emojiPickerFrame: g.emojiPickerFrame
             )
         )
+    }
+
+    /// Drops what is kept for fingers UIKit no longer tracks: their lift
+    /// never arrived. The driving finger's open gesture is forgotten
+    /// without typing, so it can neither be typed by the next finger as a
+    /// rollover nor make backspace ignore presses beside it.
+    private func forgetLostTouches(live: Set<ObjectIdentifier>, current: ObjectIdentifier, time: TimeInterval) {
+        var live = live
+        live.insert(current)
+        if let silent = touchSequencer.dropLostPrimary(live: live, at: time) {
+            let bridge = activeBridge
+            abandonStaleGesture()
+            state.glitches.save(
+                String(
+                    format: "A finger's lift never reached the keyboard; its gesture (%@, last heard from %.1fs earlier) was dropped without typing when the next finger landed",
+                    Self.describeBridge(bridge), silent
+                ),
+                kind: "lost lift"
+            )
+        }
+        touchFrames.frames.keepOnly(live)
+        if splitTouchOffsets.keys.contains(where: { !live.contains($0) }) {
+            splitTouchOffsets = splitTouchOffsets.filter { live.contains($0.key) }
+        }
+    }
+
+    /// What a gesture was on, for the glitch report: never which key.
+    private static func describeBridge(_ bridge: ActiveBridge) -> String {
+        switch bridge {
+        case .none: return "on the keys"
+        case .backspace: return "on backspace"
+        case .space: return "on the space bar"
+        case .enter: return "on return"
+        case .zero: return "on zero"
+        case .toolColumn: return "on the tool column"
+        case .emojiPicker: return "on the emoji picker"
+        case .inert: return "on nothing"
+        }
     }
 
     private static func describe(_ shown: LayoutProbeStore.Shown) -> String {
@@ -2817,7 +2885,11 @@ struct KeyboardView: View {
     // MARK: - Gesture Result Handling
 
     private func handleGestureResult(_ result: GestureResult) {
-        state.glitches.describing(Self.describeShape(of: result)) {
+        var how = Self.describeShape(of: result)
+        if let silence = rolloverSilence {
+            how += String(format: ", finished when the next finger landed, %.2fs after this one last moved", silence)
+        }
+        state.glitches.describing(how) {
             performGestureResult(result)
         }
     }
@@ -3522,6 +3594,10 @@ struct MultiTouchSurface: UIViewRepresentable {
         var window: CGPoint? = nil
         /// The touch view's origin in that window, now.
         var surfaceOrigin: CGPoint? = nil
+        /// Every finger UIKit is tracking in this event, on any of the
+        /// keyboard's touch views, nil when unknown. A finger missing from
+        /// it has lifted, whether or not its lift was ever delivered.
+        var liveTouches: Set<ObjectIdentifier>? = nil
     }
 
     let onTouch: (ObjectIdentifier, Phase, Sample) -> Void
@@ -3555,24 +3631,25 @@ struct MultiTouchSurface: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .began)
+            report(touches, .began, event)
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .moved)
+            report(touches, .moved, event)
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .ended)
+            report(touches, .ended, event)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-            report(touches, .cancelled)
+            report(touches, .cancelled, event)
         }
 
-        private func report(_ touches: Set<UITouch>, _ phase: Phase) {
+        private func report(_ touches: Set<UITouch>, _ phase: Phase, _ event: UIEvent?) {
             // Fingers that change in the same frame are replayed oldest first.
             let space = reportingSpace ?? self
+            let live = event?.allTouches.map { Set($0.map(ObjectIdentifier.init)) }
             for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let sample = Sample(
                     local: touch.location(in: space),
@@ -3580,7 +3657,8 @@ struct MultiTouchSurface: UIViewRepresentable {
                     radius: touch.majorRadius,
                     time: touch.timestamp,
                     window: touch.location(in: nil),
-                    surfaceOrigin: space.convert(CGPoint.zero, to: nil)
+                    surfaceOrigin: space.convert(CGPoint.zero, to: nil),
+                    liveTouches: live
                 )
                 onTouch?(ObjectIdentifier(touch), phase, sample)
             }
