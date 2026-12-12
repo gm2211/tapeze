@@ -53,7 +53,7 @@ class KeyboardViewController: UIInputViewController {
                 if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
                 self?.keyboardState.glitches.typed()
-                self?.correctionWatch.typed(at: CACurrentMediaTime())
+                self?.noteTypedForCorrectionWatch()
                 self?.textDocumentProxy.insertText(char)
                 self?.editHistory.recordInsert(char)
                 self?.scheduleInputContextUpdate()
@@ -1154,14 +1154,31 @@ class KeyboardViewController: UIInputViewController {
 
     private var correctionWatch = CorrectionWatch()
 
+    /// Corrections are saved to the glitch report at most this often. Every
+    /// typo fixed quickly three times over trips the watch, and at its
+    /// old three-second spacing it filled the twenty-entry report alone.
+    private static let correctionReportInterval: TimeInterval = 120
+
+    private func noteTypedForCorrectionWatch() {
+        correctionWatch.typed(
+            at: CACurrentMediaTime(),
+            how: keyboardState.glitches.how ?? "typed some other way (space, a held key, paste)"
+        )
+    }
+
     /// Several characters each deleted right after being typed looks like
-    /// keys being missed. Draw everything again in case the keyboard on
-    /// screen has gone stale.
+    /// keys being missed, or deletes nobody meant. Draw everything again in
+    /// case the keyboard on screen has gone stale, and say how each
+    /// character and delete was made, so the report can tell which.
     private func noteDeleteForCorrectionWatch() {
-        guard correctionWatch.deleted(at: CACurrentMediaTime()) else { return }
+        guard let corrections = correctionWatch.deleted(
+            at: CACurrentMediaTime(),
+            how: keyboardState.glitches.how ?? "another delete key"
+        ) else { return }
         keyboardState.glitches.save(
-            "\(CorrectionWatch.count) characters were each deleted right after being typed; the keyboard was drawn again",
-            kind: "corrections"
+            CorrectionWatch.describe(corrections),
+            kind: "corrections",
+            every: Self.correctionReportInterval
         )
         healLayoutDrift()
     }

@@ -94,10 +94,33 @@ final class GlitchRecorder: ObservableObject {
         log.deleted()
     }
 
-    func save(_ reason: @autoclosure () -> String, kind: String) {
+    func save(
+        _ reason: @autoclosure () -> String,
+        kind: String,
+        every interval: TimeInterval = GlitchLog.repeatInterval
+    ) {
         guard isEnabled else { return }
-        if log.save(reason(), kind: kind, at: now, header: header) { didSave() }
+        if log.save(reason(), kind: kind, at: now, header: header, every: interval) { didSave() }
     }
+
+    /// How the character or delete being handled right now was made, in a
+    /// few words of shape ("a tap", "a tap on the rail, ..."), for
+    /// `CorrectionWatch`. Never the key or the character. Nil outside
+    /// `describing(_:_:)`, and always while the recorder is off.
+    private(set) var how: String?
+
+    /// Runs `body` with `how` describing what it types or deletes.
+    func describing(_ how: @autoclosure () -> String, _ body: () -> Void) {
+        guard isEnabled else { return body() }
+        let outer = self.how
+        self.how = how()
+        defer { self.how = outer }
+        body()
+    }
+
+    /// How the finger now on a backspace rail landed, kept until it lifts so
+    /// the delete it makes can say so.
+    var railLanding: String?
 
     private func didSave() {
         defaults.set(log.glitches, forKey: Self.glitchesDefaultsKey)
