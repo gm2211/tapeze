@@ -1872,7 +1872,7 @@ do {
     for i in 0..<3 {
         let t = 100 + Double(i) * 2
         watch.typed(at: t)
-        redraws.append(watch.deleted(at: t + 0.4))
+        redraws.append(watch.deleted(at: t + 0.4) != nil)
     }
     expect("three characters each deleted at once", "\(redraws)", "[false, false, true]")
 
@@ -1881,15 +1881,38 @@ do {
     for i in 0..<6 {
         let t = 100 + Double(i) * 10
         slow.typed(at: t)
-        any = slow.deleted(at: t + 0.4) || any
+        any = slow.deleted(at: t + 0.4) != nil || any
     }
     expect("the odd typo, spread out, does not", "\(any)", "false")
 
     var editing = CorrectionWatch()
     editing.typed(at: 100)
     var held = false
-    for i in 0..<10 { held = editing.deleted(at: 103 + Double(i) * 0.1) || held }
+    for i in 0..<10 { held = editing.deleted(at: 103 + Double(i) * 0.1) != nil || held }
     expect("deleting old text does not", "\(held)", "false")
+
+    // The report says how each undone character and its delete were made,
+    // so a misread key can be told from a delete nobody meant.
+    var described = CorrectionWatch()
+    var tripped: [CorrectionWatch.Correction]?
+    for (i, (typed, deleted)) in [("a tap", "a press on the rail"), ("a swipe", "a press on the rail"), ("a tap", "another delete key")].enumerated() {
+        let t = 200 + Double(i) * 2
+        described.typed(at: t, how: typed)
+        tripped = described.deleted(at: t + 0.25, how: deleted)
+    }
+    expect("the trip carries all three", "\(tripped?.map(\.typed) ?? [])", "[\"a tap\", \"a swipe\", \"a tap\"]")
+    expect("and how each was deleted", "\(tripped?.last?.deleted ?? "")", "another delete key")
+    expect(
+        "the report's sentence",
+        CorrectionWatch.describe(Array(tripped?.prefix(1) ?? [])),
+        "Delete came right after each of 1 characters, a misread key or a typo fixed; the keyboard was drawn again: (1) a tap, deleted 0.25s later by a press on the rail"
+    )
+
+    var spaced = GlitchLog()
+    let first = spaced.save("corrections", kind: "corrections", at: 10, header: "", every: 120)
+    let soon = spaced.save("corrections", kind: "corrections", at: 70, header: "", every: 120)
+    let later = spaced.save("corrections", kind: "corrections", at: 131, header: "", every: 120)
+    expect("corrections are saved at most every two minutes", "\([first, soon, later])", "[true, false, true]")
 }
 
 // MARK: Editable diamonds

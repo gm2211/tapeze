@@ -1488,6 +1488,9 @@ struct TouchSequencer<Touch: Hashable> {
     private var landedAt: TimeInterval = 0
     /// When, and on which half, a thumb last lifted off a key.
     private var lastTypingLift: (onMirror: Bool, time: TimeInterval)?
+    /// When a thumb last lifted off a key on either half, for the glitch
+    /// recorder.
+    var lastKeyLiftTime: TimeInterval? { lastTypingLift?.time }
 
     /// What the last `handle` call decided about a contact that was not
     /// simply followed, for the glitch recorder. Nil for an ordinary touch.

@@ -979,6 +979,7 @@ struct KeyboardView: View {
         // The left half is the primary, so its rail is on its inner side
         // when it is on the right; the right half's when it is on the left.
         let railOnRight = onMirror ? state.splitRightRailOnRight : state.commandBarOnRight
+        let sinceKeyLift = touchSequencer.lastKeyLiftTime.map { time - $0 }
         let steps = touchSequencer.handle(
             touch,
             phase: sequencerPhase,
@@ -1020,6 +1021,58 @@ struct KeyboardView: View {
             case .abandon:
                 abandonStaleGesture()
             }
+        }
+        if phase == .began, state.glitches.isEnabled, activeBridge == .backspace,
+           steps.contains(.begin(point)) {
+            state.glitches.railLanding = Self.describeRailLanding(
+                fromKeys: railOnRight
+                    ? point.x - (ctx.layoutOriginX + ctx.mainGridWidth)
+                    : ctx.layoutOriginX - point.x,
+                radius: radius,
+                sinceKeyLift: sinceKeyLift,
+                rolledOver: touchSequencer.lastNote == .committedEarlier,
+                side: isSplit ? (railOnRight != onMirror ? "inner" : "outer") : nil
+            )
+        }
+    }
+
+    /// Where and how a finger came down on a backspace rail, for the glitch
+    /// report: what tells a thumb pressing backspace from the base of the
+    /// thumb or the hand landing there. No key, no character.
+    static func describeRailLanding(
+        fromKeys: CGFloat,
+        radius: CGFloat,
+        sinceKeyLift: TimeInterval?,
+        rolledOver: Bool,
+        side: String?
+    ) -> String {
+        var parts = [String(format: "landing %.0fpt from the keys", fromKeys)]
+        if let side { parts.append("rail on the half's \(side) side") }
+        parts.append("contact radius \(Int(radius))pt")
+        if rolledOver {
+            parts.append("while a finger was still on a key")
+        } else if let gap = sinceKeyLift, gap >= 0, gap < 5 {
+            parts.append(String(format: "%.2fs after a finger left a key", gap))
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    /// The shape of a gesture on the keys, for the glitch report: never its
+    /// key or what it typed.
+    static func describeShape(of result: GestureResult) -> String {
+        switch result {
+        case .tap(let pos):
+            return pos.col == 3 || pos.col == -1 ? "a tap beside the keys" : "a tap"
+        case .swipe(_, _, let reach):
+            return String(format: "a swipe reaching %.2f of a half key", reach)
+        case .swipeBack(_, _, let reach):
+            return String(format: "a swipe out and back reaching %.2f of a half key", reach)
+        case .circle:
+            return "a circle"
+        case .specialSwipe(let special):
+            return "a \(special) stroke"
+        case .none:
+            return "nothing"
         }
     }
 
@@ -1115,7 +1168,15 @@ struct KeyboardView: View {
         case .backspace:
             backspacePath = [point]
             backspaceScrub.reset(start: point)
-            backspaceRepeater.start(deleteCharacter: onBackspace, deleteWord: onDeleteWord)
+            backspaceRepeater.start(
+                deleteCharacter: {
+                    state.glitches.describing(
+                        "backspace held on the rail (\(state.glitches.railLanding ?? "landing unknown"))",
+                        onBackspace
+                    )
+                },
+                deleteWord: onDeleteWord
+            )
         case .none:
             gestureStart = point
             gestureEngine.touchBegan(at: point)
@@ -1212,7 +1273,10 @@ struct KeyboardView: View {
             if !heldDown, !backspaceScrub.deletedWord {
                 switch analyzeBackspacePath(backspacePath, keySide: ctx.keySide) {
                 case .single:
-                    onBackspace()
+                    state.glitches.describing(
+                        "a press on the rail (\(state.glitches.railLanding ?? "landing unknown"))",
+                        onBackspace
+                    )
                 case .word:
                     onDeleteWord()
                 case .cancel:
@@ -1221,6 +1285,7 @@ struct KeyboardView: View {
             }
             backspacePath = []
             backspaceScrub.reset()
+            state.glitches.railLanding = nil
             state.gestureTrailPoints = []
 
         case .space:
@@ -2752,6 +2817,12 @@ struct KeyboardView: View {
     // MARK: - Gesture Result Handling
 
     private func handleGestureResult(_ result: GestureResult) {
+        state.glitches.describing(Self.describeShape(of: result)) {
+            performGestureResult(result)
+        }
+    }
+
+    private func performGestureResult(_ result: GestureResult) {
         switch result {
         case .tap(let pos):
             handleTap(at: pos)

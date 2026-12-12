@@ -1985,11 +1985,17 @@ struct GlitchLog {
         suspicion = nil
     }
 
-    /// Saves `reason`. False when the same kind of glitch was saved a
-    /// moment ago.
+    /// Saves `reason`. False when the same kind of glitch was saved less
+    /// than `interval` ago.
     @discardableResult
-    mutating func save(_ reason: String, kind: String, at time: TimeInterval, header: String) -> Bool {
-        if let last = lastSaved[kind], time - last >= 0, time - last < Self.repeatInterval { return false }
+    mutating func save(
+        _ reason: String,
+        kind: String,
+        at time: TimeInterval,
+        header: String,
+        every interval: TimeInterval = GlitchLog.repeatInterval
+    ) -> Bool {
+        if let last = lastSaved[kind], time - last >= 0, time - last < interval { return false }
         lastSaved[kind] = time
         glitches.append("\(reason)\n  \(header)")
         if glitches.count > Self.glitchLimit {
@@ -2048,9 +2054,16 @@ struct AimHistory<Shown: Equatable> {
 
 /// Notices typing that looks like keys being missed: characters deleted
 /// right after they were typed, several times close together. It keeps
-/// times only, never the characters. When it trips, the keyboard measures
-/// itself and draws again, in case what is on screen has gone stale in a way
-/// the other checks can't see.
+/// times and how each keystroke was made (a tap, a swipe, a press on the
+/// rail), never the keys or the characters. When it trips, the keyboard
+/// measures itself and draws again, in case what is on screen has gone
+/// stale in a way the other checks can't see.
+///
+/// It can't tell a misread key from a typo fixed on purpose, or a delete
+/// the hand made by accident from one the thumb meant. That is what the
+/// descriptions are for: the glitch report says how each character and
+/// each delete was made, so a pattern (every delete a rail contact landing
+/// as a key was let go, say) shows which it was.
 struct CorrectionWatch {
     /// A delete this soon after a character undoes that character.
     static let quick: TimeInterval = 1.5
@@ -2059,20 +2072,39 @@ struct CorrectionWatch {
     /// ...within this long looks like missed keys rather than a typo.
     static let window: TimeInterval = 12
 
-    private var lastTyped: TimeInterval?
-    private var corrections: [TimeInterval] = []
-
-    mutating func typed(at time: TimeInterval) {
-        lastTyped = time
+    /// One character undone: how it was typed, how it was deleted, and how
+    /// long after.
+    struct Correction: Equatable {
+        var typed: String
+        var deleted: String
+        var after: TimeInterval
     }
 
-    /// A character was deleted. True when the keyboard should redraw.
-    mutating func deleted(at time: TimeInterval) -> Bool {
+    private var lastTyped: (time: TimeInterval, how: String)?
+    private var corrections: [(time: TimeInterval, correction: Correction)] = []
+
+    mutating func typed(at time: TimeInterval, how: String = "typed") {
+        lastTyped = (time, how)
+    }
+
+    /// A character was deleted. The characters undone, when there are
+    /// enough of them that the keyboard should redraw; nil otherwise.
+    mutating func deleted(at time: TimeInterval, how: String = "a delete") -> [Correction]? {
         defer { lastTyped = nil }
-        guard let typed = lastTyped, time - typed >= 0, time - typed < Self.quick else { return false }
-        corrections = corrections.filter { time - $0 < Self.window } + [time]
-        guard corrections.count >= Self.count else { return false }
-        corrections.removeAll()
-        return true
+        guard let typed = lastTyped, time - typed.time >= 0, time - typed.time < Self.quick else { return nil }
+        let correction = Correction(typed: typed.how, deleted: how, after: time - typed.time)
+        corrections = corrections.filter { time - $0.time < Self.window } + [(time, correction)]
+        guard corrections.count >= Self.count else { return nil }
+        defer { corrections.removeAll() }
+        return corrections.map(\.correction)
+    }
+
+    /// The glitch report's sentence for a trip.
+    static func describe(_ corrections: [Correction]) -> String {
+        let each = corrections.enumerated().map { index, c in
+            String(format: "(%d) %@, deleted %.2fs later by %@", index + 1, c.typed, c.after, c.deleted)
+        }
+        return "Delete came right after each of \(corrections.count) characters, a misread key or a typo fixed; the keyboard was drawn again: "
+            + each.joined(separator: "; ")
     }
 }
