@@ -54,6 +54,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.dictationWillType()
                 self?.keyboardState.glitches.typed()
                 self?.noteTypedForCorrectionWatch()
+                self?.noteTypedForRunawayWatch(char)
                 self?.textDocumentProxy.insertText(char)
                 self?.editHistory.recordInsert(char)
                 self?.scheduleInputContextUpdate()
@@ -64,6 +65,7 @@ class KeyboardViewController: UIInputViewController {
                 self?.dictationWillType()
                 self?.keyboardState.glitches.deleted()
                 self?.noteDeleteForCorrectionWatch()
+                self?.noteDeleteForRunawayWatch()
                 self?.recordBackspace()
                 self?.textDocumentProxy.deleteBackward()
                 self?.scheduleInputContextUpdate()
@@ -832,6 +834,10 @@ class KeyboardViewController: UIInputViewController {
         _ phase: MultiTouchSurface.Phase,
         _ sample: MultiTouchSurface.Sample
     ) {
+        if let live = sample.liveTouches, fingersDown.keys.contains(where: { $0 != touch && !live.contains($0) }) {
+            // Lifts that never arrived: UIKit no longer tracks these.
+            fingersDown = fingersDown.filter { $0.key == touch || live.contains($0.key) }
+        }
         switch phase {
         case .began:
             fingersDown[touch] = CACurrentMediaTime()
@@ -1181,6 +1187,32 @@ class KeyboardViewController: UIInputViewController {
             every: Self.correctionReportInterval
         )
         healLayoutDrift()
+    }
+
+    private var runawayWatch = RunawayWatch()
+    /// The character typed last, only to tell whether the next repeats it.
+    /// Never stored or reported.
+    private var lastTypedForRunaway: String?
+
+    /// The same character typed over and over, quickly: what a stuck or
+    /// misread gesture types (")))))))" while pressing backspace). Saved
+    /// with how each was made, never the character.
+    private func noteTypedForRunawayWatch(_ char: String) {
+        guard keyboardState.glitches.isEnabled else { return }
+        let isBlank = char.allSatisfy(\.isWhitespace)
+        let repeats = !isBlank && char == lastTypedForRunaway
+        lastTypedForRunaway = isBlank ? nil : char
+        guard let hows = runawayWatch.typed(
+            at: CACurrentMediaTime(),
+            repeatsLast: repeats,
+            how: keyboardState.glitches.how ?? "typed some other way (a held key, paste)"
+        ) else { return }
+        keyboardState.glitches.save(RunawayWatch.describe(hows), kind: "runaway", every: 30)
+    }
+
+    private func noteDeleteForRunawayWatch() {
+        runawayWatch.deleted()
+        lastTypedForRunaway = nil
     }
 
     private var lastLayoutHeal: CFTimeInterval = 0
