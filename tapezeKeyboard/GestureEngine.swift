@@ -1486,6 +1486,8 @@ struct TouchSequencer<Touch: Hashable> {
     private var landing = TouchLanding(zone: .other, onMirror: false)
     /// When the driving finger landed.
     private var landedAt: TimeInterval = 0
+    /// When the driving finger was last heard from.
+    private(set) var lastSampleTime: TimeInterval = 0
     /// When, and on which half, a thumb last lifted off a key.
     private var lastTypingLift: (onMirror: Bool, time: TimeInterval)?
     /// When a thumb last lifted off a key on either half, for the glitch
@@ -1550,6 +1552,7 @@ struct TouchSequencer<Touch: Hashable> {
             primary = touch
             isActive = true
             landedAt = time
+            lastSampleTime = time
             landing = newLanding
             lastPoint = point
             startPoint = point
@@ -1568,6 +1571,7 @@ struct TouchSequencer<Touch: Hashable> {
                 return [.abandon]
             }
             lastPoint = point
+            lastSampleTime = time
             if let start = startPoint {
                 travel = max(travel, hypot(point.x - start.x, point.y - start.y))
             }
@@ -1588,6 +1592,22 @@ struct TouchSequencer<Touch: Hashable> {
             reset()
             return wasActive ? [.abandon] : []
         }
+    }
+
+    /// Forgets the gesture of a driving finger that UIKit no longer tracks:
+    /// its lift was never delivered (its touch view went away, or the event
+    /// was lost). Left in place, that gesture stayed open: the next key
+    /// touched typed it as a rollover, and every press on an outer
+    /// backspace rail was ignored as a contact beside it, so the keyboard
+    /// typed stray symbols and would not delete them. `live` is every finger
+    /// UIKit is tracking now. Returns how long the lost finger had been
+    /// silent when it was dropped, nil when nothing was dropped.
+    mutating func dropLostPrimary(live: Set<Touch>, at time: TimeInterval) -> TimeInterval? {
+        guard isActive, let primary, !live.contains(primary) else { return nil }
+        let silent = time - lastSampleTime
+        reset()
+        lastNote = nil
+        return silent
     }
 
     private mutating func reset() {

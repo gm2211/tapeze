@@ -1835,6 +1835,12 @@ struct TouchFrames<Touch: Hashable, Frame> {
     mutating func removeAll() {
         frames.removeAll()
     }
+
+    /// Forgets fingers UIKit no longer tracks, whose lift never arrived.
+    mutating func keepOnly(_ live: Set<Touch>) {
+        guard frames.keys.contains(where: { !live.contains($0) }) else { return }
+        frames = frames.filter { live.contains($0.key) }
+    }
 }
 
 /// Stops a measured value that keeps flipping from re-laying out the
@@ -2049,6 +2055,48 @@ struct AimHistory<Shown: Equatable> {
         if changedNow { return before ?? live }
         guard let now = current, time - now.since < Self.reactionTime else { return live }
         return stable ?? live
+    }
+}
+
+/// Notices one character coming out again and again: ")))))))" typed while
+/// the thumb was pressing backspace. It is told only whether each
+/// character repeats the one before it and how it was made, never which
+/// character it is, so the report can say "the same character, five
+/// times, each a swipe" without saying what was typed.
+struct RunawayWatch {
+    /// This many of the same character in a row...
+    static let count = 5
+    /// ...each this soon after the one before, is a runaway.
+    static let gap: TimeInterval = 1.5
+
+    private var run: [(time: TimeInterval, how: String)] = []
+
+    /// A character was typed. `repeatsLast` is whether it is the same as the
+    /// character typed just before it (whitespace never counts). Returns how
+    /// each character of the run was made when a run reaches `count`.
+    mutating func typed(at time: TimeInterval, repeatsLast: Bool, how: String) -> [String]? {
+        if !repeatsLast || run.last.map({ time - $0.time < 0 || time - $0.time > Self.gap }) ?? true {
+            // A new run starts with this character.
+            run = []
+        }
+        run.append((time, how))
+        guard run.count >= Self.count else { return nil }
+        defer { run.removeAll() }
+        return run.map(\.how)
+    }
+
+    /// A delete breaks the run.
+    mutating func deleted() {
+        run.removeAll()
+    }
+
+    /// The glitch report's sentence for a run.
+    static func describe(_ hows: [String]) -> String {
+        let counts = Dictionary(grouping: hows, by: { $0 }).mapValues(\.count)
+        let each = counts.sorted { $0.value > $1.value }
+            .map { "\($0.value)x \($0.key)" }
+            .joined(separator: "; ")
+        return "The same character was typed \(hows.count) times in a row, each within \(String(format: "%.1f", gap))s of the last: \(each)"
     }
 }
 

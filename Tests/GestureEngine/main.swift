@@ -1944,5 +1944,83 @@ do {
            DiamondAction.character("@").keyConfig(layer: .letters).tap, "@")
 }
 
+print("\nA finger whose lift never arrived")
+
+do {
+    // The screenshot of ")))))))" on the split numbers: a stroke on "6" whose
+    // lift never reached the keyboard stayed open (its trail still drawn).
+    // Presses on the outer backspace rail were ignored beside it, and the
+    // next key touched typed it. With UIKit's live touches, it is dropped.
+    var sequencer = TouchSequencer<Int>()
+    let edge = TouchLanding(zone: .edgeControl, onMirror: true)
+    let key = TouchLanding(zone: .typing, onMirror: true)
+    var steps: [String] = []
+    func run(_ id: Int, _ phase: TouchSequencer<Int>.Phase, _ x: CGFloat, _ landing: TouchLanding, _ t: TimeInterval) {
+        for step in sequencer.handle(id, phase: phase, at: CGPoint(x: x, y: 100), landing: landing, isSplit: true, time: t) {
+            switch step {
+            case .begin: steps.append("begin\(id)")
+            case .move: break
+            case .finish: steps.append("finish\(id)")
+            case .abandon: steps.append("abandon")
+            }
+        }
+    }
+    run(1, .began, 680, key, 10)
+    run(1, .moved, 760, key, 10.1)
+    // Lift lost. Without the check, backspace is ignored beside it:
+    run(2, .began, 760, edge, 12)
+    expect("without the check, backspace is ignored beside a lost finger", steps.joined(separator: " "), "begin1")
+    run(2, .ended, 760, edge, 12.1)
+
+    sequencer = TouchSequencer<Int>()
+    steps = []
+    run(1, .began, 680, key, 10)
+    run(1, .moved, 760, key, 10.1)
+    let silent = sequencer.dropLostPrimary(live: [2], at: 12)
+    expect("a lost finger's gesture is dropped", silent.map { String(format: "%.1f", $0) } ?? "kept", "1.9")
+    run(2, .began, 760, edge, 12)
+    run(2, .ended, 760, edge, 12.1)
+    expect("then backspace is pressed, nothing typed", steps.joined(separator: " "), "begin1 begin2 finish2")
+
+    sequencer = TouchSequencer<Int>()
+    run(1, .began, 680, key, 10)
+    expect("a finger UIKit still tracks is kept", sequencer.dropLostPrimary(live: [1, 2], at: 10.5) == nil ? "kept" : "dropped", "kept")
+    var idle = TouchSequencer<Int>()
+    expect("nothing to drop when no gesture is open", idle.dropLostPrimary(live: [], at: 1) == nil ? "none" : "dropped", "none")
+
+    var frames = TouchFrames<Int, CGFloat>()
+    frames.began(1, in: 1)
+    frames.began(2, in: 2)
+    frames.keepOnly([2])
+    expect("frames of lost fingers are forgotten", frames.frames.keys.sorted().map(String.init).joined(separator: ","), "2")
+}
+
+print("\nThe same character over and over is reported")
+
+do {
+    var watch = RunawayWatch()
+    var tripped: [String]?
+    for i in 0..<5 {
+        tripped = watch.typed(at: 100 + Double(i) * 0.4, repeatsLast: i > 0, how: "a swipe") ?? tripped
+    }
+    expect("five quick repeats trip", tripped.map { RunawayWatch.describe($0) } ?? "nil",
+           "The same character was typed 5 times in a row, each within 1.5s of the last: 5x a swipe")
+
+    var slow = RunawayWatch()
+    var slowTripped = false
+    for i in 0..<6 {
+        if slow.typed(at: 100 + Double(i) * 2, repeatsLast: i > 0, how: "a tap") != nil { slowTripped = true }
+    }
+    expect("slow repeats don't trip", "\(slowTripped)", "false")
+
+    var broken = RunawayWatch()
+    var brokenTripped = false
+    for i in 0..<8 {
+        if broken.typed(at: 100 + Double(i) * 0.3, repeatsLast: i % 4 != 0, how: "a tap") != nil { brokenTripped = true }
+        if i == 2 { broken.deleted() }
+    }
+    expect("different characters or a delete break the run", "\(brokenTripped)", "false")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
