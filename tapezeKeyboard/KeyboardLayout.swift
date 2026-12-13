@@ -2065,7 +2065,7 @@ struct AimHistory<Shown: Equatable> {
 /// times, each a swipe" without saying what was typed.
 struct RunawayWatch {
     /// This many of the same character in a row...
-    static let count = 5
+    static let count = 4
     /// ...each this soon after the one before, is a runaway.
     static let gap: TimeInterval = 1.5
 
