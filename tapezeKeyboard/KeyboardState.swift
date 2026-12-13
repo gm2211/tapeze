@@ -202,11 +202,71 @@ struct MicHoldTarget: Equatable {
 }
 
 /// The mic starts only after a hold (a casual tap used to start it by
-/// accident). While the finger rests on it, a ring fills around the mic.
+/// accident). While the finger rests on it, the mic sinks and an aura grows
+/// around it; when the hold goes through, the mic pops back up.
 final class MicHoldModel: ObservableObject {
     /// How long the mic key must be held to start dictation.
     static let duration: TimeInterval = 0.8
+    /// How far the finger may wander from where it landed and still hold the
+    /// mic. Pressing harder rolls the thumb, and 15pt cancelled real holds;
+    /// a resize drag on the same diamond needs half a key (~38pt).
+    static let driftAllowance: CGFloat = 22
     @Published var target: MicHoldTarget? = nil
+    /// The mic whose hold just went through, popping back up for a moment.
+    @Published var committed: MicHoldTarget? = nil
+    let haptics = HoldHaptics()
+}
+
+/// The feel of a press-and-hold, like pushing through the glass: a soft tick
+/// when the finger lands on the key, ticks that grow firmer while it is held,
+/// and a firm, rigid one when the hold goes through.
+final class HoldHaptics {
+    private let landing = UIImpactFeedbackGenerator(style: .soft)
+    private let tick = UIImpactFeedbackGenerator(style: .light)
+    private let commitment = UIImpactFeedbackGenerator(style: .rigid)
+    private var pending: [DispatchWorkItem] = []
+
+    /// When the ramp starts, and the gap between its ticks.
+    static let rampStart: TimeInterval = 0.2
+    static let rampStep: TimeInterval = 0.1
+
+    /// The strength of each ramp tick for a hold of `duration`, softest
+    /// first, stopping one step short of the commit.
+    static func rampIntensities(duration: TimeInterval) -> [CGFloat] {
+        let count = max(Int(((duration - rampStep - rampStart) / rampStep).rounded()) + 1, 0)
+        guard count > 0 else { return [] }
+        return (0..<count).map { i in
+            count == 1 ? 0.6 : 0.35 + 0.5 * CGFloat(i) / CGFloat(count - 1)
+        }
+    }
+
+    func begin(duration: TimeInterval) {
+        cancel()
+        landing.prepare()
+        tick.prepare()
+        commitment.prepare()
+        landing.impactOccurred(intensity: 0.6)
+        for (i, intensity) in Self.rampIntensities(duration: duration).enumerated() {
+            let item = DispatchWorkItem { [weak self] in
+                self?.tick.impactOccurred(intensity: intensity)
+                self?.tick.prepare()
+            }
+            pending.append(item)
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + Self.rampStart + Self.rampStep * Double(i), execute: item
+            )
+        }
+    }
+
+    func commit() {
+        cancel()
+        commitment.impactOccurred(intensity: 1.0)
+    }
+
+    func cancel() {
+        pending.forEach { $0.cancel() }
+        pending.removeAll()
+    }
 }
 
 final class KeyHighlightModel: ObservableObject {
