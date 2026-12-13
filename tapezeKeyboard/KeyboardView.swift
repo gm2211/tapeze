@@ -1251,7 +1251,7 @@ struct KeyboardView: View {
                 return
             }
             gestureEngine.touchMoved(to: point)
-            if let start = micHoldStart, distance(start, point) > holdStillnessRadius * 1.5 {
+            if let start = micHoldStart, distance(start, point) > MicHoldModel.driftAllowance {
                 cancelMicHold()
             }
             if distance(holdAnchor, point) > holdStillnessRadius {
@@ -1462,7 +1462,7 @@ struct KeyboardView: View {
     private func abandonStaleGesture() {
         toolDragStart = nil
         toolWheel.pressedIndex = nil
-        toolHoldTask?.cancel()
+        cancelToolHold()
         emojiDragStart = nil
         emojiPicker.pressed = nil
         gestureEngine.touchCancelled()
@@ -1954,11 +1954,10 @@ struct KeyboardView: View {
                 cornerRadius: state.keyCornerRadius
             )
         }
-        .overlay {
-            if config.specialAction == .dictation {
-                MicHoldRing(model: state.micHold, theme: state.theme, position: position, isMirror: isMirror)
-            }
-        }
+        .modifier(MicPressEffect(
+            model: state.micHold, theme: state.theme, position: position, isMirror: isMirror,
+            isMic: config.specialAction == .dictation
+        ))
         .frame(width: size, height: size)
         .position(center)
     }
@@ -2080,15 +2079,12 @@ struct KeyboardView: View {
                             cornerRadius: state.keyCornerRadius
                         )
                     }
-                    .overlay {
-                        if config.specialAction == .dictation {
-                            MicHoldRing(
-                                model: state.micHold, theme: state.theme,
-                                position: GridPosition(row: idx, col: state.commandBarOnRight ? 3 : -1),
-                                isMirror: false
-                            )
-                        }
-                    }
+                    .modifier(MicPressEffect(
+                        model: state.micHold, theme: state.theme,
+                        position: GridPosition(row: idx, col: state.commandBarOnRight ? 3 : -1),
+                        isMirror: false,
+                        isMic: config.specialAction == .dictation
+                    ))
                     .frame(width: rowHeight * 0.72, height: rowHeight * 0.72)
                     .position(
                         x: state.commandBarOnRight ? width * 0.08 : width * 0.92,
@@ -2353,11 +2349,20 @@ struct KeyboardView: View {
         toolTouchOnSettingsBar = isOnToolSettingsBar(point, ctx: ctx)
         toolWheel.settingsPressed = toolTouchOnSettingsBar
         toolWheel.pressedIndex = toolIndex(at: point, ctx: ctx)
-        toolHoldTask?.cancel()
+        cancelToolHold()
         if let open = onOpenToolSettings {
             // A finger resting on the column opens its settings in the app.
+            // It counts up like the mic: the cell sinks, a ring runs round
+            // it with firmer ticks, and a firm one when the app opens.
+            toolWheel.holdHaptics.begin(duration: Self.toolHoldDuration)
+            toolWheel.isHolding = true
             let task = DispatchWorkItem {
-                guard toolDragStart != nil, !toolDidScroll else { return }
+                guard toolDragStart != nil, !toolDidScroll else {
+                    cancelToolHold()
+                    return
+                }
+                toolWheel.holdHaptics.commit()
+                toolWheel.isHolding = false
                 toolDragStart = nil
                 toolWheel.pressedIndex = nil
                 toolWheel.hidePressed = false
@@ -2365,8 +2370,17 @@ struct KeyboardView: View {
                 open()
             }
             toolHoldTask = task
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: task)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.toolHoldDuration, execute: task)
         }
+    }
+
+    /// How long a finger rests on the tool column to open its settings.
+    private static let toolHoldDuration: TimeInterval = 0.8
+
+    private func cancelToolHold() {
+        toolHoldTask?.cancel()
+        toolWheel.holdHaptics.cancel()
+        if toolWheel.isHolding { toolWheel.isHolding = false }
     }
 
     private func moveToolTouch(to point: CGPoint, ctx: GestureLayoutContext) {
@@ -2374,7 +2388,7 @@ struct KeyboardView: View {
         let dy = point.y - start.y
         if !toolDidScroll, abs(dy) > ToolColumnMetrics.tapSlop {
             toolDidScroll = true
-            toolHoldTask?.cancel()
+            cancelToolHold()
             toolWheel.pressedIndex = nil
             toolWheel.hidePressed = false
             toolWheel.settingsPressed = false
@@ -2390,7 +2404,7 @@ struct KeyboardView: View {
     }
 
     private func endToolTouch(at point: CGPoint, ctx: GestureLayoutContext) {
-        toolHoldTask?.cancel()
+        cancelToolHold()
         defer {
             toolDragStart = nil
             toolWheel.pressedIndex = nil
@@ -2707,30 +2721,41 @@ struct KeyboardView: View {
         return grid[pos.row][pos.col].specialAction == .dictation
     }
 
-    /// A finger that lands on the mic fills a ring around it; holding it
-    /// still until the ring closes starts dictation. Lifting or sliding off
-    /// first cancels, and the lift types nothing.
+    /// A finger that lands on the mic sinks it, with a soft tick, and an aura
+    /// grows around it while firmer ticks count up; holding until the aura
+    /// reaches its rim starts dictation with a firm thunk. The mic is decided
+    /// where the finger lands: wandering up to `MicHoldModel.driftAllowance`
+    /// afterwards still holds it (re-checking the key at the end cancelled
+    /// holds whose thumb had rolled off the small diamond, after the ring
+    /// had already closed). Lifting or sliding further first cancels, and the
+    /// lift types nothing.
     private func beginMicHold(at point: CGPoint) {
         cancelMicHold()
         guard case .tap(let pos) = gestureEngine.provisionalResult(at: point),
               isDictationKey(pos) else { return }
+        let target = MicHoldTarget(position: pos, isMirror: gestureHalfIsMirror)
         micHoldStart = point
-        state.micHold.target = MicHoldTarget(position: pos, isMirror: gestureHalfIsMirror)
+        state.micHold.target = target
+        state.micHold.haptics.begin(duration: MicHoldModel.duration)
         let task = DispatchWorkItem {
             let now = touchSequencer.lastPoint ?? point
             guard gestureEngine.hasActiveGesture, activeBridge == .none, !longPressTriggered,
-                  micHoldStart != nil,
-                  case .tap(let still) = gestureEngine.provisionalResult(at: now), still == pos else {
+                  let start = micHoldStart,
+                  distance(start, now) <= MicHoldModel.driftAllowance else {
                 cancelMicHold()
                 return
             }
+            state.micHold.haptics.commit()
+            state.micHold.committed = target
             cancelMicHold()
             cancelNumberLongPress()
             longPressTriggered = true
             gestureEngine.touchCancelled()
             state.gestureTrailPoints = []
             setActiveKey(nil)
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            DispatchQueue.main.asyncAfter(deadline: .now() + MicPressEffect.popDuration) {
+                if state.micHold.committed == target { state.micHold.committed = nil }
+            }
             onDictation?()
         }
         micHoldTask = task
@@ -2741,6 +2766,7 @@ struct KeyboardView: View {
         micHoldTask?.cancel()
         micHoldTask = nil
         micHoldStart = nil
+        state.micHold.haptics.cancel()
         if state.micHold.target != nil {
             state.micHold.target = nil
         }
@@ -3557,52 +3583,101 @@ private struct LatticeHitLayout: Equatable {
 
 // MARK: - Key Highlight
 
-/// Renders `content` with whether `position` is the pressed key. It listens to
-/// the highlight on its own, so a press re-renders only the key it lands on
-/// and the key it leaves, not the whole keyboard.
-/// The ring that fills around the mic while it is held, closing when
-/// dictation starts. Only the copy under the finger fills.
-private struct MicHoldRing: View {
+/// Pressing into the mic: while it is held the key sinks and an aura grows
+/// outward from it, past the thumb so it stays visible, to a faint rim; when
+/// the hold goes through the key pops back up with a flash. A cancel lets
+/// the aura shrink away rather than vanish. Only the copy under the finger
+/// reacts; other keys pass through untouched.
+private struct MicPressEffect: ViewModifier {
     @ObservedObject var model: MicHoldModel
     let theme: KeyboardTheme
     let position: GridPosition
     let isMirror: Bool
-    @State private var progress: CGFloat = 0
+    let isMic: Bool
 
-    private var isHeld: Bool {
-        model.target == MicHoldTarget(position: position, isMirror: isMirror)
+    static let popDuration: TimeInterval = 0.35
+    /// The aura's full width, in diamond frames.
+    private static let auraReach: CGFloat = 2.6
+
+    @State private var progress: CGFloat = 0
+    @State private var flash: CGFloat = 0
+
+    private var me: MicHoldTarget { MicHoldTarget(position: position, isMirror: isMirror) }
+    private var isHeld: Bool { isMic && model.target == me }
+    private var isPopping: Bool { isMic && model.committed == me }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isMic {
+            content
+                .scaleEffect(isPopping ? 1.12 : (isHeld ? 0.86 : 1))
+                .brightness(isHeld ? -0.05 : 0)
+                .shadow(color: theme.tapColor.opacity(isPopping ? 0.9 : 0), radius: 10)
+                .animation(.easeOut(duration: 0.08), value: isHeld)
+                .animation(.spring(response: 0.25, dampingFraction: 0.45), value: isPopping)
+                .background { aura }
+                .onChange(of: isHeld) { held in
+                    if held {
+                        progress = 0
+                        withAnimation(.easeOut(duration: MicHoldModel.duration)) { progress = 1 }
+                    } else if !isPopping {
+                        withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
+                    }
+                }
+                .onChange(of: isPopping) { popping in
+                    guard popping else { return }
+                    var instant = Transaction()
+                    instant.disablesAnimations = true
+                    withTransaction(instant) {
+                        progress = 0
+                        flash = 1
+                    }
+                    withAnimation(.easeOut(duration: Self.popDuration)) { flash = 0 }
+                }
+        } else {
+            content
+        }
     }
 
-    var body: some View {
+    private var aura: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height) * 0.66
-            let line = max(side * 0.08, 2)
+            let side = min(geo.size.width, geo.size.height) * Self.auraReach
+            let tint = theme.tapColor
             ZStack {
+                // The rim the aura grows to: reaching it means "almost there".
                 Circle()
-                    .stroke(theme.specialTextColor.opacity(0.18), lineWidth: line)
+                    .stroke(tint.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    .opacity(isHeld ? 1 : 0)
                 Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(theme.tapColor, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                    .fill(RadialGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: tint.opacity(0), location: 0.45),
+                            .init(color: tint.opacity(0.18 + 0.27 * progress), location: 0.8),
+                            .init(color: tint.opacity(0), location: 1),
+                        ]),
+                        center: .center, startRadius: 0, endRadius: side / 2
+                    ))
+                    .overlay(Circle().stroke(tint.opacity(0.3 + 0.5 * progress), lineWidth: 2))
+                    .scaleEffect(0.4 + 0.6 * progress)
+                    .opacity(progress > 0.001 ? 1 : 0)
+                Circle()
+                    .fill(RadialGradient(
+                        gradient: Gradient(colors: [tint.opacity(0.8), tint.opacity(0.3), tint.opacity(0)]),
+                        center: .center, startRadius: 0, endRadius: side / 2
+                    ))
+                    .scaleEffect(0.6 + 0.4 * (1 - flash))
+                    .opacity(flash)
             }
             .frame(width: side, height: side)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
-            .opacity(isHeld ? 1 : 0)
         }
         .allowsHitTesting(false)
-        .onChange(of: isHeld) { held in
-            if held {
-                progress = 0
-                withAnimation(.linear(duration: MicHoldModel.duration)) { progress = 1 }
-            } else {
-                var instant = Transaction()
-                instant.disablesAnimations = true
-                withTransaction(instant) { progress = 0 }
-            }
-        }
     }
 }
 
+/// Renders `content` with whether `position` is the pressed key. It listens to
+/// the highlight on its own, so a press re-renders only the key it lands on
+/// and the key it leaves, not the whole keyboard.
 private struct ActiveKeyReader<Content: View>: View {
     let highlight: KeyHighlightModel
     let position: GridPosition
@@ -4061,6 +4136,9 @@ final class ToolWheelModel: ObservableObject {
     @Published var hidePressed = false
     /// True while a finger rests on the settings bar.
     @Published var settingsPressed = false
+    /// True while a resting finger counts up to opening the tool settings.
+    @Published var isHolding = false
+    let holdHaptics = HoldHaptics()
 }
 
 /// The scrolling column beside the keys: equal, full-size rows that slide
@@ -4137,6 +4215,7 @@ private struct ToolColumnView: View {
         let offset = wheel.offset
         let isScrolling = wheel.isScrolling
         let pressedIndex = wheel.pressedIndex
+        let isHolding = wheel.isHolding
         return GeometryReader { geo in
             let height = geo.size.height
             let width = geo.size.width
@@ -4161,6 +4240,7 @@ private struct ToolColumnView: View {
                                 let index = row * columnCount + column
                                 if index < items.count {
                                     toolCell(items[index], width: cellWidth, height: cellHeight, pressed: index == pressedIndex)
+                                        .modifier(ToolHoldEffect(isHeld: isHolding && index == pressedIndex, theme: theme))
                                 } else {
                                     Color.clear.frame(width: cellWidth, height: cellHeight)
                                 }
@@ -4213,6 +4293,44 @@ private struct ToolColumnView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(theme.keyBorder, lineWidth: 1)
         )
+    }
+}
+
+/// A tool cell under a resting finger: it sinks, and a ring runs round its
+/// edge while the hold counts up to opening the tool settings, shrinking
+/// back if the finger lifts or scrolls first. Drawn inside the cell, since
+/// the column clips anything past its edges.
+private struct ToolHoldEffect: ViewModifier {
+    let isHeld: Bool
+    let theme: KeyboardTheme
+    @State private var progress: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isHeld ? 0.94 : 1)
+            .brightness(isHeld ? -0.05 : 0)
+            .animation(.easeOut(duration: 0.08), value: isHeld)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .trim(from: 0, to: progress)
+                    .stroke(theme.tapColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .shadow(color: theme.tapColor.opacity(0.6 * progress), radius: 4)
+                    .scaleEffect(isHeld ? 0.94 : 1)
+                    .allowsHitTesting(false)
+            )
+            .onAppear { if isHeld { start() } }
+            .onChange(of: isHeld) { held in
+                if held {
+                    start()
+                } else {
+                    withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
+                }
+            }
+    }
+
+    private func start() {
+        progress = 0
+        withAnimation(.linear(duration: 0.8)) { progress = 1 }
     }
 }
 
