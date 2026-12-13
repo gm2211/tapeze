@@ -2000,11 +2000,11 @@ print("\nThe same character over and over is reported")
 do {
     var watch = RunawayWatch()
     var tripped: [String]?
-    for i in 0..<5 {
+    for i in 0..<4 {
         tripped = watch.typed(at: 100 + Double(i) * 0.4, repeatsLast: i > 0, how: "a swipe") ?? tripped
     }
-    expect("five quick repeats trip", tripped.map { RunawayWatch.describe($0) } ?? "nil",
-           "The same character was typed 5 times in a row, each within 1.5s of the last: 5x a swipe")
+    expect("four quick repeats trip (\"))))\" on build 126 went unreported)", tripped.map { RunawayWatch.describe($0) } ?? "nil",
+           "The same character was typed 4 times in a row, each within 1.5s of the last: 4x a swipe")
 
     var slow = RunawayWatch()
     var slowTripped = false
@@ -2015,7 +2015,7 @@ do {
 
     var broken = RunawayWatch()
     var brokenTripped = false
-    for i in 0..<8 {
+    for i in 0..<7 {
         if broken.typed(at: 100 + Double(i) * 0.3, repeatsLast: i % 4 != 0, how: "a tap") != nil { brokenTripped = true }
         if i == 2 { broken.deleted() }
     }
