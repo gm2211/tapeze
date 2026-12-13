@@ -41,6 +41,9 @@ struct KeyboardView: View {
     @State private var activeBridge: ActiveBridge = .none
     /// Where the gesture on the keys came down, for the glitch recorder.
     @State private var gestureStart: CGPoint = .zero
+    /// How the finger driving the current gesture was first heard of, for
+    /// the glitch report (see `landingNote`).
+    @State private var gestureLanding: String?
     @State private var backspacePath: [CGPoint] = []
     @State private var backspaceScrub = BackspaceScrubTracker()
     @State private var backspaceRepeater = BackspaceRepeater()
@@ -977,6 +980,7 @@ struct KeyboardView: View {
         isSplit: Bool,
         time: TimeInterval,
         radius: CGFloat,
+        landingNote: String? = nil,
         ctx: GestureLayoutContext
     ) {
         let sequencerPhase: TouchSequencer<ObjectIdentifier>.Phase
@@ -1034,6 +1038,7 @@ struct KeyboardView: View {
             // finger's half; a new gesture takes the half it landed on.
             if case .begin = step {
                 gestureHalfIsMirror = onMirror
+                gestureLanding = landingNote
             }
             activateHalf(onMirror: gestureHalfIsMirror)
             switch step {
@@ -1359,9 +1364,11 @@ struct KeyboardView: View {
             if state.showGestureTrail {
                 appendGestureTrailPoint(point, force: true)
             }
+            let path = gestureEngine.points + [point]
             let result = gestureEngine.touchEnded(at: point)
             if state.glitches.isEnabled {
                 recordGestureResult(result, ctx: ctx)
+                recordStrokeOntoRail(result, path: path, ctx: ctx)
             }
             handleGestureResult(result)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
@@ -1394,6 +1401,51 @@ struct KeyboardView: View {
             String(format: "A %@ toward backspace began %.0fpt from the rail, on the key beside it, and travelled %.2f of a half key", shape, fromRail, reach),
             kind: "swipe toward backspace"
         )
+    }
+
+    /// A stroke read on the keys that ran onto backspace and typed: what a
+    /// press or swipe on backspace types when the keyboard hears the finger
+    /// only once it is over the key beside the rail (")" from the key left
+    /// of the rail, ">" below it). Saved with how the finger was first
+    /// heard of, which says whether the start of the stroke was missed.
+    private func recordStrokeOntoRail(_ result: GestureResult, path: [CGPoint], ctx: GestureLayoutContext) {
+        switch result {
+        case .tap, .swipe, .swipeBack, .circle: break
+        default: return
+        }
+        guard let start = path.first,
+              let onRail = path.firstIndex(where: { bridge(at: $0, ctx: ctx) == .backspace }) else { return }
+        let railOnRight = gestureHalfIsMirror ? state.splitRightRailOnRight : state.commandBarOnRight
+        let fromRail = railOnRight
+            ? ctx.layoutOriginX + ctx.mainGridWidth - start.x
+            : start.x - ctx.layoutOriginX
+        let end = path[path.count - 1]
+        let endsOnRail = bridge(at: end, ctx: ctx) == .backspace
+        state.glitches.save(
+            String(
+                format: "%@ on the keys ran onto backspace and typed: it began %.0fpt from the rail, reached the rail after %d of %d samples, and %@. %@",
+                { let d = Self.describeShape(of: result); return d.prefix(1).uppercased() + d.dropFirst() }(), fromRail, onRail, path.count,
+                endsOnRail ? "lifted on the rail" : "lifted back on the keys",
+                gestureLanding ?? "How the finger was first heard of is unknown."
+            ),
+            kind: "stroke onto backspace"
+        )
+    }
+
+    /// How a finger was first heard of, for the glitch report.
+    private func landingNote(_ sample: MultiTouchSurface.Sample) -> String {
+        var parts: [String] = []
+        if let latency = sample.beganLatency {
+            parts.append(String(format: "The keyboard first heard of the finger %.0fms after it landed", latency * 1000))
+        } else {
+            parts.append("The keyboard first heard of the finger at an unknown time")
+        }
+        parts.append(String(format: "with %d queued samples, the first %.0fpt from there", sample.coalescedCount, sample.coalescedShift))
+        parts.append("contact radius \(Int(sample.radius))pt")
+        if let live = sample.liveTouches {
+            parts.append("\(max(live.count - 1, 0)) other fingers down")
+        }
+        return parts.joined(separator: ", ") + "."
     }
 
     /// Moves the cursor live while a finger drags or scrubs on the space bar.
@@ -1549,6 +1601,7 @@ struct KeyboardView: View {
             isSplit: g.splitMirror != nil,
             time: sample.time,
             radius: sample.radius,
+            landingNote: phase == .began ? landingNote(sample) : nil,
             ctx: GestureLayoutContext(
                 totalWidth: g.totalWidth,
                 totalHeight: g.totalHeight,
@@ -3677,6 +3730,14 @@ struct MultiTouchSurface: UIViewRepresentable {
         /// keyboard's touch views, nil when unknown. A finger missing from
         /// it has lifted, whether or not its lift was ever delivered.
         var liveTouches: Set<ObjectIdentifier>? = nil
+        /// At touchdown only: how long after the finger landed this first
+        /// report arrived (`systemUptime` minus `UITouch.timestamp`), and the
+        /// samples UIKit had queued for it, with how far the first of them
+        /// is from where it is now. A late first report means part of the
+        /// stroke happened before the keyboard heard of it.
+        var beganLatency: TimeInterval? = nil
+        var coalescedCount: Int = 0
+        var coalescedShift: CGFloat = 0
     }
 
     let onTouch: (ObjectIdentifier, Phase, Sample) -> Void
@@ -3730,7 +3791,18 @@ struct MultiTouchSurface: UIViewRepresentable {
             let space = reportingSpace ?? self
             let live = event?.allTouches.map { Set($0.map(ObjectIdentifier.init)) }
             for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
-                let sample = Sample(
+                var latency: TimeInterval?
+                var queued = 0
+                var shift: CGFloat = 0
+                if phase == .began {
+                    latency = ProcessInfo.processInfo.systemUptime - touch.timestamp
+                    if let samples = event?.coalescedTouches(for: touch), let first = samples.first {
+                        queued = samples.count
+                        let a = first.location(in: space), b = touch.location(in: space)
+                        shift = hypot(a.x - b.x, a.y - b.y)
+                    }
+                }
+                var sample = Sample(
                     local: touch.location(in: space),
                     surfaceSize: space.bounds.size,
                     radius: touch.majorRadius,
@@ -3739,6 +3811,9 @@ struct MultiTouchSurface: UIViewRepresentable {
                     surfaceOrigin: space.convert(CGPoint.zero, to: nil),
                     liveTouches: live
                 )
+                sample.beganLatency = latency
+                sample.coalescedCount = queued
+                sample.coalescedShift = shift
                 onTouch?(ObjectIdentifier(touch), phase, sample)
             }
         }
