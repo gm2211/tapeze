@@ -1365,6 +1365,9 @@ enum RailRunIn {
     /// How far past the grid's edge, as a share of a key's width, the lift
     /// must be. A swipe aimed at the key's own symbol stops near the edge.
     static let minLiftIntoRail: CGFloat = 0.25
+    /// How far across toward the rail, as a share of a key's width, the
+    /// stroke must travel from touchdown to lift.
+    static let minTravelTowardRail: CGFloat = 0.5
 
     /// Whether `path` (touchdown to lift, all on the keys' coordinates) is
     /// a backspace stroke that began on the key beside the rail.
@@ -1384,9 +1387,11 @@ enum RailRunIn {
         guard onRail(end) else { return false }
         let intoRail = railOnRight ? end.x - gridEdgeX : gridEdgeX - end.x
         guard intoRail >= keyWidth * minLiftIntoRail else { return false }
-        // Heading for the rail, not up or down the column.
+        // Across onto the rail. The thumb often hooks down the rail once
+        // there (the trail in the build 128 report), so how far it went up
+        // or down doesn't count against it.
         let toward = railOnRight ? end.x - start.x : start.x - end.x
-        guard toward > abs(end.y - start.y) else { return false }
+        guard toward >= keyWidth * minTravelTowardRail else { return false }
         // On the rail by the middle of the stroke: it was going there all
         // along, rather than a long swipe that drifted over at the end.
         guard let reached = path.firstIndex(where: onRail),

@@ -1447,9 +1447,11 @@ struct KeyboardView: View {
         let endsOnRail = bridge(at: end, ctx: ctx) == .backspace
         state.glitches.save(
             String(
-                format: "%@ on the keys ran onto backspace and \(readAsBackspace ? "was read as backspace" : "typed"): it began %.0fpt from the rail, reached the rail after %d of %d samples, and %@. %@",
+                format: "%@ on the keys ran onto backspace and \(readAsBackspace ? "was read as backspace" : "typed"): it began %.0fpt from the rail, reached the rail after %d of %d samples, and %@ %.0fpt toward the rail and %.0fpt %@ from where it began. %@",
                 { let d = Self.describeShape(of: result); return d.prefix(1).uppercased() + d.dropFirst() }(), fromRail, onRail, path.count,
                 endsOnRail ? "lifted on the rail" : "lifted back on the keys",
+                railOnRight ? end.x - start.x : start.x - end.x,
+                abs(end.y - start.y), end.y >= start.y ? "down" : "up",
                 gestureLanding ?? "How the finger was first heard of is unknown."
             ),
             kind: readAsBackspace ? "stroke onto backspace, deleted" : "stroke onto backspace"
@@ -1469,6 +1471,11 @@ struct KeyboardView: View {
             onRail: { bridge(at: $0, ctx: ctx) == .backspace }
         )
     }
+
+    /// The keyboard's own build, for the glitch report: says which build
+    /// a report came from (build 129's fix was judged on a report that may
+    /// have come from 128).
+    static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
 
     /// How a finger was first heard of, for the glitch report.
     private func landingNote(_ sample: MultiTouchSurface.Sample) -> String {
@@ -1553,8 +1560,8 @@ struct KeyboardView: View {
             let canvas = canvasLayout(viewSize: size, bleed: touchFrames.drawnBleed ?? state.horizontalBleed)
             if state.glitches.isEnabled {
                 state.glitches.layoutSummary = String(
-                    format: "view %.0fx%.0f canvas %.0fx%.0f split %@ rails %@/%@ strips %.0f/%.0f grid x %.0f key %.0fx%.0f rail %.0f",
-                    surfaceSize.width, surfaceSize.height, canvas.g.totalWidth, canvas.g.totalHeight,
+                    format: "build %@ view %.0fx%.0f canvas %.0fx%.0f split %@ rails %@/%@ strips %.0f/%.0f grid x %.0f key %.0fx%.0f rail %.0f",
+                    Self.buildNumber, surfaceSize.width, surfaceSize.height, canvas.g.totalWidth, canvas.g.totalHeight,
                     canvas.g.splitMirror != nil ? "yes" : "no",
                     state.commandBarOnRight ? "right" : "left", state.splitRightRailOnRight ? "right" : "left",
                     canvas.reach.left, canvas.reach.right,
