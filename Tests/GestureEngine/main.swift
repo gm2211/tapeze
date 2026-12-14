@@ -2022,5 +2022,26 @@ do {
     expect("different characters or a delete break the run", "\(brokenTripped)", "false")
 }
 
+print("\nA backspace swipe that lands on the key beside the rail deletes")
+
+do {
+    // Build 128's report: 88pt keys, the rail 6pt past the grid's edge at
+    // x 264, a thumb landing 33pt short of it and lifting well inside it.
+    let edge: CGFloat = 264
+    let rightRail: (CGPoint) -> Bool = { $0.x >= edge + 6 && $0.x <= edge + 94 }
+    func read(_ xs: [CGFloat], y: CGFloat = 120, dy: CGFloat = 0, railOnRight: Bool = true) -> String {
+        let path = xs.enumerated().map { CGPoint(x: $0.element, y: y + dy * CGFloat($0.offset)) }
+        let onRail: (CGPoint) -> Bool = railOnRight ? rightRail : { $0.x <= 82 && $0.x >= -6 }
+        return "\(RailRunIn.isBackspace(path: path, railOnRight: railOnRight, gridEdgeX: railOnRight ? edge : 88, keyWidth: 88, onRail: onRail))"
+    }
+    expect("33pt short, on the rail by sample 2 of 4, lifted 55pt in (the report)", read([231, 260, 290, 319]), "true")
+    expect("rail on the left, mirrored", read([121, 92, 62, 33], railOnRight: false), "true")
+    expect("a swipe from the middle of the key still types", read([220, 250, 280, 300]), "false")
+    expect("a short swipe that stops just past the edge still types", read([235, 255, 272, 280]), "false")
+    expect("lifted back on the keys still types", read([231, 260, 280, 250]), "false")
+    expect("a long swipe that drifts onto the rail at the end still types", read([232, 240, 248, 255, 262, 268, 280, 300]), "false")
+    expect("a stroke down the column still types", read([231, 245, 260, 280], dy: 30), "false")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

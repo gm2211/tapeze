@@ -1351,6 +1351,50 @@ struct EdgeControlColumn: Equatable {
     }
 }
 
+/// A thumb swiping backspace that lands just short of the rail, on the key
+/// beside it, and runs onto the rail. The engine reads it as a swipe on
+/// that key (")" or ">" on the split number layer), but the finger was
+/// heard where it landed (13ms, no queued samples, build 128's report):
+/// the thumb really came down on the key's rail-side edge. A stroke like
+/// that which reaches the rail in its first half and lifts well inside it
+/// is backspace, not a character.
+enum RailRunIn {
+    /// Furthest from the rail, as a share of a key's width, a stroke may
+    /// begin. The reports all began 33pt from the rail on an 88pt key.
+    static let maxStartFromRail: CGFloat = 0.45
+    /// How far past the grid's edge, as a share of a key's width, the lift
+    /// must be. A swipe aimed at the key's own symbol stops near the edge.
+    static let minLiftIntoRail: CGFloat = 0.25
+
+    /// Whether `path` (touchdown to lift, all on the keys' coordinates) is
+    /// a backspace stroke that began on the key beside the rail.
+    /// `gridEdgeX` is the grid's edge on the rail's side; `onRail` tells
+    /// whether a point is on the rail.
+    static func isBackspace(
+        path: [CGPoint],
+        railOnRight: Bool,
+        gridEdgeX: CGFloat,
+        keyWidth: CGFloat,
+        onRail: (CGPoint) -> Bool
+    ) -> Bool {
+        guard path.count >= 2, let start = path.first, let end = path.last,
+              keyWidth > 0 else { return false }
+        let fromRail = railOnRight ? gridEdgeX - start.x : start.x - gridEdgeX
+        guard fromRail >= 0, fromRail <= keyWidth * maxStartFromRail else { return false }
+        guard onRail(end) else { return false }
+        let intoRail = railOnRight ? end.x - gridEdgeX : gridEdgeX - end.x
+        guard intoRail >= keyWidth * minLiftIntoRail else { return false }
+        // Heading for the rail, not up or down the column.
+        let toward = railOnRight ? end.x - start.x : start.x - end.x
+        guard toward > abs(end.y - start.y) else { return false }
+        // On the rail by the middle of the stroke: it was going there all
+        // along, rather than a long swipe that drifted over at the end.
+        guard let reached = path.firstIndex(where: onRail),
+              reached <= path.count / 2 else { return false }
+        return true
+    }
+}
+
 /// What a finger landing means while another is still down.
 enum TouchRollover {
     enum Decision: Equatable {
