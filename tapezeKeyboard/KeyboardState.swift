@@ -105,7 +105,7 @@ final class GlitchRecorder: ObservableObject {
 
     /// How the character or delete being handled right now was made, in a
     /// few words of shape ("a tap", "a tap on the rail, ..."), for
-    /// `CorrectionWatch`. Never the key or the character. Nil outside
+    /// `RunawayWatch`. Never the key or the character. Nil outside
     /// `describing(_:_:)`, and always while the recorder is off.
     private(set) var how: String?
 

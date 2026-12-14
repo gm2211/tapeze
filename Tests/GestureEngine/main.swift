@@ -1864,50 +1864,9 @@ do {
     expect("the first touch ever: the keyboard as it is", fresh.aimed(live: "A", at: 1), "A")
 }
 
-print("\nTyping that keeps being undone redraws the keyboard")
+print("\nRepeated glitches are spaced out in the report")
 
 do {
-    var watch = CorrectionWatch()
-    var redraws: [Bool] = []
-    for i in 0..<3 {
-        let t = 100 + Double(i) * 2
-        watch.typed(at: t)
-        redraws.append(watch.deleted(at: t + 0.4) != nil)
-    }
-    expect("three characters each deleted at once", "\(redraws)", "[false, false, true]")
-
-    var slow = CorrectionWatch()
-    var any = false
-    for i in 0..<6 {
-        let t = 100 + Double(i) * 10
-        slow.typed(at: t)
-        any = slow.deleted(at: t + 0.4) != nil || any
-    }
-    expect("the odd typo, spread out, does not", "\(any)", "false")
-
-    var editing = CorrectionWatch()
-    editing.typed(at: 100)
-    var held = false
-    for i in 0..<10 { held = editing.deleted(at: 103 + Double(i) * 0.1) != nil || held }
-    expect("deleting old text does not", "\(held)", "false")
-
-    // The report says how each undone character and its delete were made,
-    // so a misread key can be told from a delete nobody meant.
-    var described = CorrectionWatch()
-    var tripped: [CorrectionWatch.Correction]?
-    for (i, (typed, deleted)) in [("a tap", "a press on the rail"), ("a swipe", "a press on the rail"), ("a tap", "another delete key")].enumerated() {
-        let t = 200 + Double(i) * 2
-        described.typed(at: t, how: typed)
-        tripped = described.deleted(at: t + 0.25, how: deleted)
-    }
-    expect("the trip carries all three", "\(tripped?.map(\.typed) ?? [])", "[\"a tap\", \"a swipe\", \"a tap\"]")
-    expect("and how each was deleted", "\(tripped?.last?.deleted ?? "")", "another delete key")
-    expect(
-        "the report's sentence",
-        CorrectionWatch.describe(Array(tripped?.prefix(1) ?? [])),
-        "Delete came right after each of 1 characters, a misread key or a typo fixed; the keyboard was drawn again: (1) a tap, deleted 0.25s later by a press on the rail"
-    )
-
     var spaced = GlitchLog()
     let first = spaced.save("corrections", kind: "corrections", at: 10, header: "", every: 120)
     let soon = spaced.save("corrections", kind: "corrections", at: 70, header: "", every: 120)
@@ -2041,6 +2000,10 @@ do {
     expect("lifted back on the keys still types", read([231, 260, 280, 250]), "false")
     expect("a long swipe that drifts onto the rail at the end still types", read([232, 240, 248, 255, 262, 268, 280, 300]), "false")
     expect("a stroke down the column still types", read([231, 245, 260, 280], dy: 30), "false")
+    // Build 128's trail: across from the 9's top right, then hooked down
+    // the rail almost as far as it went across.
+    expect("across, then hooked down the rail, deletes", read([231, 262, 300, 312], dy: 22), "true")
+    expect("one that barely moves across still types", read([250, 262, 275, 290], dy: 40), "false")
 }
 
 print("\n\(passes) passed, \(failures) failed")
