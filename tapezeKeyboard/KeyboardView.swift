@@ -1366,6 +1366,25 @@ struct KeyboardView: View {
             }
             let path = gestureEngine.points + [point]
             let result = gestureEngine.touchEnded(at: point)
+            if isBackspaceRunIn(path, ctx: ctx) {
+                // A thumb swiping backspace from the key's edge: delete as
+                // a stroke on the rail would, and type nothing.
+                if state.glitches.isEnabled {
+                    recordStrokeOntoRail(result, path: path, ctx: ctx, readAsBackspace: true)
+                }
+                switch analyzeBackspacePath(path, keySide: ctx.keySide) {
+                case .single:
+                    state.glitches.describing("a stroke from the key beside the rail onto it", onBackspace)
+                case .word:
+                    (onDeleteWordPart ?? onDeleteWord)()
+                case .cancel:
+                    break
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    state.gestureTrailPoints = []
+                }
+                break
+            }
             if state.glitches.isEnabled {
                 recordGestureResult(result, ctx: ctx)
                 recordStrokeOntoRail(result, path: path, ctx: ctx)
@@ -1408,7 +1427,12 @@ struct KeyboardView: View {
     /// only once it is over the key beside the rail (")" from the key left
     /// of the rail, ">" below it). Saved with how the finger was first
     /// heard of, which says whether the start of the stroke was missed.
-    private func recordStrokeOntoRail(_ result: GestureResult, path: [CGPoint], ctx: GestureLayoutContext) {
+    private func recordStrokeOntoRail(
+        _ result: GestureResult,
+        path: [CGPoint],
+        ctx: GestureLayoutContext,
+        readAsBackspace: Bool = false
+    ) {
         switch result {
         case .tap, .swipe, .swipeBack, .circle: break
         default: return
@@ -1423,12 +1447,26 @@ struct KeyboardView: View {
         let endsOnRail = bridge(at: end, ctx: ctx) == .backspace
         state.glitches.save(
             String(
-                format: "%@ on the keys ran onto backspace and typed: it began %.0fpt from the rail, reached the rail after %d of %d samples, and %@. %@",
+                format: "%@ on the keys ran onto backspace and \(readAsBackspace ? "was read as backspace" : "typed"): it began %.0fpt from the rail, reached the rail after %d of %d samples, and %@. %@",
                 { let d = Self.describeShape(of: result); return d.prefix(1).uppercased() + d.dropFirst() }(), fromRail, onRail, path.count,
                 endsOnRail ? "lifted on the rail" : "lifted back on the keys",
                 gestureLanding ?? "How the finger was first heard of is unknown."
             ),
-            kind: "stroke onto backspace"
+            kind: readAsBackspace ? "stroke onto backspace, deleted" : "stroke onto backspace"
+        )
+    }
+
+    /// Whether a stroke on the keys was a thumb swiping backspace from the
+    /// edge of the key beside the rail (see `RailRunIn`).
+    private func isBackspaceRunIn(_ path: [CGPoint], ctx: GestureLayoutContext) -> Bool {
+        let railOnRight = gestureHalfIsMirror ? state.splitRightRailOnRight : state.commandBarOnRight
+        let keyWidth = (ctx.mainGridWidth - spacing * CGFloat(gridCols - 1)) / CGFloat(gridCols)
+        return RailRunIn.isBackspace(
+            path: path,
+            railOnRight: railOnRight,
+            gridEdgeX: railOnRight ? ctx.layoutOriginX + ctx.mainGridWidth : ctx.layoutOriginX,
+            keyWidth: keyWidth,
+            onRail: { bridge(at: $0, ctx: ctx) == .backspace }
         )
     }
 
