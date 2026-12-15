@@ -356,8 +356,8 @@ class GestureEngine {
     /// How far a stroke on the globe or bottom-right diamond must travel up
     /// or down to resize the keyboard: half a key, never less than a swipe.
     /// At 20pt a letter swipe that started on a diamond's edge was enough to
-    /// resize, and with the keyboard already at its cap it only flashed
-    /// "Tallest that fits below the fold".
+    /// resize, and with the keyboard already at its tallest it only flashed
+    /// a notice.
     private var resizeSwipeDistance: CGFloat {
         max(minSwipeDistance, averageMainKeyHeight() * 0.5)
     }

@@ -457,8 +457,8 @@ class KeyboardViewController: UIInputViewController {
     /// so the field being dictated into stays in view on a sideways phone.
     private static let maxGrownShareOfScreen: CGFloat = 0.7
 
-    /// How much taller the keyboard may grow for the dictation strip. Past the
-    /// fold in laptop mode, or past `maxGrownShareOfScreen`, the keys give up
+    /// How much taller the keyboard may grow for the dictation strip. Past a
+    /// display height limit, or past `maxGrownShareOfScreen`, the keys give up
     /// the rest of the strip's room instead.
     private func dictationGrowthAllowance() -> CGFloat {
         guard KeyboardState.dictationGrowsKeyboard else { return 0 }
@@ -705,9 +705,9 @@ class KeyboardViewController: UIInputViewController {
         let wanted = keyboardState.keyboardHeight
         let effective = keyboardState.effectiveKeyboardHeight
         let drawn = min(view.bounds.height, effective)
-        // Squashed: the system gave us less than we asked for, or the fold
-        // cap pinned us at the minimum. A cap that only trims a tall chosen
-        // height in laptop mode is expected and stays quiet.
+        // Squashed: the system gave us less than we asked for, or a display
+        // height limit pinned us at the minimum. A limit that only trims a
+        // tall chosen height is expected and stays quiet.
         let squashed = view.bounds.height > 1
             && wanted - drawn > Self.squashedThreshold
             && (effective - view.bounds.height > Self.squashedThreshold
@@ -1013,49 +1013,7 @@ class KeyboardViewController: UIInputViewController {
         applyKeyboardHeight(viewHeight, animated: false, layoutNow: false)
     }
 
-    // MARK: - Foldable displays
-
-    /// Gap kept between the keyboard's top edge and the middle of the screen,
-    /// so the top key row never sits on the crease. Apple has not published
-    /// the fold's width, so this leans generous.
-    static let foldClearance: CGFloat = 14
-
-    static let innerDisplayMinimumShortSide: CGFloat = 600
-
-    /// Keyboard extensions get no hinge updates on iPhone Duo, so laptop mode
-    /// is recognised from the shape of the display instead: on an iPhone,
-    /// only the unfolded inner display is regular in both size classes, and
-    /// when it is wider than tall the fold runs horizontally across it. The
-    /// system keyboard moves to the lower half there, and so do we. The same
-    /// limit applies when the phone lies flat in that orientation, where
-    /// half a 669pt-tall screen is still more than enough keyboard.
-    static func displayHeightLimit(
-        screenSize: CGSize,
-        horizontalSizeClass: UIUserInterfaceSizeClass,
-        verticalSizeClass: UIUserInterfaceSizeClass,
-        isPad: Bool,
-        bottomInset: CGFloat,
-        minimumHeight: CGFloat
-    ) -> CGFloat? {
-        // An iPad has no fold. Its screen is regular in both size classes and
-        // well over 600pt across, so without this a sideways iPad was capped
-        // to half its height and announced "Tallest that fits below the fold".
-        guard !isPad else { return nil }
-        // Extensions can be handed the host's traits late or not at all, so
-        // the screen's short side backs up the size classes: every other
-        // iPhone is under 450pt across in landscape, the inner display 669pt.
-        let isInnerDisplay = (horizontalSizeClass == .regular && verticalSizeClass == .regular)
-            || screenSize.height >= innerDisplayMinimumShortSide
-        guard isInnerDisplay, screenSize.width > screenSize.height else { return nil }
-        // Regular traits with a phone-sized screen means one of the two is
-        // stale (seen while the phone unfolds or rotates). Halving a 393pt
-        // screen pinned the keyboard at its 200pt minimum, both split halves
-        // tiny, until the app was relaunched. Don't cap on a guess.
-        guard screenSize.height >= innerDisplayMinimumShortSide else { return nil }
-
-        let lowerHalf = screenSize.height / 2 - foldClearance - bottomInset
-        return max(minimumHeight, lowerHalf.rounded(.down))
-    }
+    // MARK: - Display height limit
 
     private func updateDisplayHeightLimit() {
         // Without a window there is no screen to measure; keep the last value
@@ -1076,15 +1034,11 @@ class KeyboardViewController: UIInputViewController {
             shortSide: configuration == .smallLandscape ? min(size.width, size.height) : nil
         )
 
-        let limit = Self.displayHeightLimit(
-            screenSize: screen.bounds.size,
-            horizontalSizeClass: traitCollection.horizontalSizeClass,
-            verticalSizeClass: traitCollection.verticalSizeClass,
-            isPad: traitCollection.userInterfaceIdiom == .pad
-                || UIDevice.current.userInterfaceIdiom == .pad,
-            bottomInset: window.safeAreaInsets.bottom,
-            minimumHeight: keyboardState.minHeight
-        )
+        // The Duo's inner display has no fold across it sideways, so no
+        // display caps the keyboard any more. Sideways it once was held to
+        // the lower half of the screen as if folded like a laptop, and growing
+        // it stopped there with "Tallest that fits below the fold".
+        let limit: CGFloat? = nil
         if keyboardState.displayHeightLimit != limit {
             keyboardState.displayHeightLimit = limit
         }
@@ -1132,7 +1086,7 @@ class KeyboardViewController: UIInputViewController {
 
         // While iOS brings the keyboard in or switches it out, laying out or
         // animating the system's input container can crash the host app.
-        // That happened mostly in landscape, where the fold cap changes the
+        // That happened mostly in landscape, where a height cap changed the
         // height right as the keyboard appears. Outside viewWillAppear's
         // forced pass, only touch layout once we are settled on screen; the
         // stored values above are applied on the next pass either way, and
