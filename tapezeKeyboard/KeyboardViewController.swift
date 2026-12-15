@@ -1033,9 +1033,14 @@ class KeyboardViewController: UIInputViewController {
         screenSize: CGSize,
         horizontalSizeClass: UIUserInterfaceSizeClass,
         verticalSizeClass: UIUserInterfaceSizeClass,
+        isPad: Bool,
         bottomInset: CGFloat,
         minimumHeight: CGFloat
     ) -> CGFloat? {
+        // An iPad has no fold. Its screen is regular in both size classes and
+        // well over 600pt across, so without this a sideways iPad was capped
+        // to half its height and announced "Tallest that fits below the fold".
+        guard !isPad else { return nil }
         // Extensions can be handed the host's traits late or not at all, so
         // the screen's short side backs up the size classes: every other
         // iPhone is under 450pt across in landscape, the inner display 669pt.
@@ -1075,6 +1080,8 @@ class KeyboardViewController: UIInputViewController {
             screenSize: screen.bounds.size,
             horizontalSizeClass: traitCollection.horizontalSizeClass,
             verticalSizeClass: traitCollection.verticalSizeClass,
+            isPad: traitCollection.userInterfaceIdiom == .pad
+                || UIDevice.current.userInterfaceIdiom == .pad,
             bottomInset: window.safeAreaInsets.bottom,
             minimumHeight: keyboardState.minHeight
         )
