@@ -123,7 +123,12 @@ final class GlitchRecorder: ObservableObject {
     var railLanding: String?
 
     private func didSave() {
-        defaults.set(log.glitches, forKey: Self.glitchesDefaultsKey)
+        if let newest = log.glitches.last {
+            defaults.set(
+                GlitchLog.appending(newest, to: Self.storedGlitches(in: defaults)),
+                forKey: Self.glitchesDefaultsKey
+            )
+        }
         flashToken += 1
         let token = flashToken
         justSaved = true

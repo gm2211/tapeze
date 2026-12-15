@@ -1960,12 +1960,21 @@ struct GlitchLog {
     private var suspicion: (reason: String, kind: String, until: TimeInterval)?
     private var lastSaved: [String: TimeInterval] = [:]
 
-    static let glitchLimit = 20
+    /// The newest this many are kept; older ones drop off the front.
+    static let glitchLimit = 40
     /// The same kind of glitch is saved at most this often.
     static let repeatInterval: TimeInterval = 3
 
     init(glitches: [String] = []) {
         self.glitches = Array(glitches.suffix(Self.glitchLimit))
+    }
+
+    /// What to store once `entry` is saved: the entries stored right now,
+    /// which the app's Clear may have emptied while this keyboard was still
+    /// running, plus `entry`. Writing the keyboard's own copy instead put
+    /// every cleared entry back on the next save.
+    static func appending(_ entry: String, to stored: [String]) -> [String] {
+        Array((stored + [entry]).suffix(glitchLimit))
     }
 
     /// The touch described by `reason` is only a glitch if it goes on to

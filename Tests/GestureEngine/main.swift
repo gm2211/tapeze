@@ -1832,6 +1832,11 @@ do {
     expect("a suspicion goes stale", "\(log.typed(at: 22, header: "h"))", "false")
     for i in 0..<50 { log.save("glitch \(i)", kind: "kind \(i)", at: 40 + Double(i) * 10, header: "h") }
     expect("only the last glitches are kept", "\(log.glitches.count)", "\(GlitchLog.glitchLimit)")
+    // The app's Clear empties the store while the keyboard still holds its
+    // old copy: the next save starts from the store, not from that copy.
+    expect("a save after Clear stores only the new glitch", "\(GlitchLog.appending("new", to: []))", "[\"new\"]")
+    expect("a full store drops its oldest",
+           "\(GlitchLog.appending("new", to: (0..<GlitchLog.glitchLimit).map(String.init)).first ?? "")", "1")
     expect("the same kind of glitch is not saved twice in a moment",
            "\(log.save("again", kind: "kind 49", at: 531, header: "h"))", "false")
 }
@@ -2004,6 +2009,11 @@ do {
     // the rail almost as far as it went across.
     expect("across, then hooked down the rail, deletes", read([231, 262, 300, 312], dy: 22), "true")
     expect("one that barely moves across still types", read([250, 262, 275, 290], dy: 40), "false")
+    // Build 130's screenshot: began 42pt from the rail, rail sample only in
+    // the second half, lifted 75pt inside it.
+    expect("from mid-key, lifted deep in the rail, deletes", read([222, 236, 250, 266, 282, 300, 320, 339]), "true")
+    expect("from the far side of the key still types", read([190, 230, 270, 320]), "false")
+    expect("from mid-key, lifted just inside the rail, still types", read([222, 240, 260, 290]), "false")
 }
 
 print("\n\(passes) passed, \(failures) failed")
