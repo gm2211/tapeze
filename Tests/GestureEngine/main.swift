@@ -1998,16 +1998,19 @@ do {
         let onRail: (CGPoint) -> Bool = railOnRight ? rightRail : { $0.x <= 82 && $0.x >= -6 }
         return "\(RailRunIn.isBackspace(path: path, railOnRight: railOnRight, gridEdgeX: railOnRight ? edge : 88, keyWidth: 88, onRail: onRail))"
     }
-    expect("33pt short, on the rail by sample 2 of 4, lifted 55pt in (build 128)", read([231, 260, 290, 319]), "true")
+    // Backspace: lifted 55-75pt inside the rail (builds 128-130).
+    expect("33pt short, lifted 55pt in (build 128)", read([231, 260, 290, 319]), "true")
     expect("rail on the left, mirrored", read([121, 92, 62, 33], railOnRight: false), "true")
     expect("across, then hooked down the rail (build 128's trail)", read([231, 262, 300, 312], dy: 22), "true")
-    // Build 130's report: 52pt out on an 88pt key, lifted just onto the rail.
-    expect("from mid-key, lifted just onto the rail", read([212, 230, 250, 262, 268, 274], dy: 0), "true")
-    expect("from the far side of the key, onto the rail", read([190, 230, 270, 320]), "true")
+    expect("from mid-key, lifted deep in the rail (build 130's screenshot)", read([222, 250, 280, 310, 339]), "true")
+    // ")": lifted 4-28pt inside the rail (build 130's report), which build
+    // 132 deleted.
+    expect("\")\" from mid-key, lifted just onto the rail, types", read([212, 230, 250, 262, 274]), "false")
+    expect("\")\" lifted 21pt in, types", read([220, 240, 260, 275, 285]), "false")
+    expect("\")\" lifted 28pt in, types", read([218, 240, 265, 280, 292]), "false")
     expect("a swipe that ends on the key still types", read([220, 240, 255, 262]), "false")
     expect("lifted back on the keys still types", read([231, 260, 280, 250]), "false")
-    expect("from the key beyond still types", read([160, 200, 240, 280]), "false")
-    expect("one that barely moves across still types", read([250, 262, 275, 290], dy: 40), "false")
+    expect("from the far side of the key still types", read([190, 230, 270, 320]), "false")
 }
 
 print("\n\(passes) passed, \(failures) failed")
