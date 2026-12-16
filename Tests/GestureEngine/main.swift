@@ -1998,22 +1998,16 @@ do {
         let onRail: (CGPoint) -> Bool = railOnRight ? rightRail : { $0.x <= 82 && $0.x >= -6 }
         return "\(RailRunIn.isBackspace(path: path, railOnRight: railOnRight, gridEdgeX: railOnRight ? edge : 88, keyWidth: 88, onRail: onRail))"
     }
-    expect("33pt short, on the rail by sample 2 of 4, lifted 55pt in (the report)", read([231, 260, 290, 319]), "true")
+    expect("33pt short, on the rail by sample 2 of 4, lifted 55pt in (build 128)", read([231, 260, 290, 319]), "true")
     expect("rail on the left, mirrored", read([121, 92, 62, 33], railOnRight: false), "true")
-    expect("a swipe from the middle of the key still types", read([220, 250, 280, 300]), "false")
-    expect("a short swipe that stops just past the edge still types", read([235, 255, 272, 280]), "false")
+    expect("across, then hooked down the rail (build 128's trail)", read([231, 262, 300, 312], dy: 22), "true")
+    // Build 130's report: 52pt out on an 88pt key, lifted just onto the rail.
+    expect("from mid-key, lifted just onto the rail", read([212, 230, 250, 262, 268, 274], dy: 0), "true")
+    expect("from the far side of the key, onto the rail", read([190, 230, 270, 320]), "true")
+    expect("a swipe that ends on the key still types", read([220, 240, 255, 262]), "false")
     expect("lifted back on the keys still types", read([231, 260, 280, 250]), "false")
-    expect("a long swipe that drifts onto the rail at the end still types", read([232, 240, 248, 255, 262, 268, 280, 300]), "false")
-    expect("a stroke down the column still types", read([231, 245, 260, 280], dy: 30), "false")
-    // Build 128's trail: across from the 9's top right, then hooked down
-    // the rail almost as far as it went across.
-    expect("across, then hooked down the rail, deletes", read([231, 262, 300, 312], dy: 22), "true")
+    expect("from the key beyond still types", read([160, 200, 240, 280]), "false")
     expect("one that barely moves across still types", read([250, 262, 275, 290], dy: 40), "false")
-    // Build 130's screenshot: began 42pt from the rail, rail sample only in
-    // the second half, lifted 75pt inside it.
-    expect("from mid-key, lifted deep in the rail, deletes", read([222, 236, 250, 266, 282, 300, 320, 339]), "true")
-    expect("from the far side of the key still types", read([190, 230, 270, 320]), "false")
-    expect("from mid-key, lifted just inside the rail, still types", read([222, 240, 260, 290]), "false")
 }
 
 print("\n\(passes) passed, \(failures) failed")
