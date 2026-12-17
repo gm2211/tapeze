@@ -1529,6 +1529,8 @@ struct TouchSequencer<Touch: Hashable> {
     /// The furthest the driving finger has been from where it landed.
     private var travel: CGFloat = 0
     private var startPoint: CGPoint?
+    /// Samples heard from the driving finger since its touchdown.
+    private var moves = 0
     private var landing = TouchLanding(zone: .other, onMirror: false)
     /// When the driving finger landed.
     private var landedAt: TimeInterval = 0
@@ -1549,6 +1551,32 @@ struct TouchSequencer<Touch: Hashable> {
         case droppedEarlier = "took over, earlier contact dropped"
         case committedEarlier = "rolled over, earlier contact typed"
         case abandonedAsPalm = "dropped, spread to palm size"
+        /// The touchdown was reported somewhere the finger was not.
+        case relocated = "touchdown reported in the wrong place"
+    }
+
+    /// A first move at least this far from the touchdown...
+    static var misplacedJump: CGFloat { 30 }
+    /// ...this soon after it...
+    static var misplacedWindow: TimeInterval { 0.05 }
+    /// ...and this fast (points a second) is not a finger moving: the
+    /// touchdown was reported in the wrong place. A thumb flick peaks near
+    /// 2500pt/s mid-stroke and starts far slower.
+    static var misplacedSpeed: CGFloat { 3000 }
+
+    /// Whether a touchdown was reported away from the finger.
+    ///
+    /// On the iPhone Duo's inner display, taps on the right half's backspace
+    /// arrived as a touchdown at one fixed spot on the key beside the rail
+    /// (33pt short of it, ten times out of ten over three days), one move
+    /// 53 to 101pt along the rail at exactly the same height, and the lift:
+    /// a tap whose first position iOS had pinned to a line across the
+    /// screen. Read as a swipe from the key it typed ")" or deleted a word
+    /// part, by how deep the tap was. No finger covers that distance
+    /// between touchdown and the very next sample.
+    static func touchdownWasMisplaced(jump: CGFloat, after elapsed: TimeInterval) -> Bool {
+        guard jump >= misplacedJump, elapsed <= misplacedWindow else { return false }
+        return elapsed <= 0 || jump / CGFloat(elapsed) >= misplacedSpeed
     }
     private(set) var lastNote: Note?
 
@@ -1603,6 +1631,7 @@ struct TouchSequencer<Touch: Hashable> {
             lastPoint = point
             startPoint = point
             travel = 0
+            moves = 0
             steps.append(.begin(point))
             return steps
 
@@ -1615,6 +1644,31 @@ struct TouchSequencer<Touch: Hashable> {
                 lastNote = .abandonedAsPalm
                 reset()
                 return [.abandon]
+            }
+            moves += 1
+            // The first sample after a touchdown reported in the wrong place
+            // is where the finger really is: start the gesture again there,
+            // as the tap or stroke it is.
+            if moves == 1, let start = startPoint,
+               Self.touchdownWasMisplaced(
+                   jump: hypot(point.x - start.x, point.y - start.y), after: time - landedAt
+               ) {
+                let relanding = newLanding()
+                let sinceLift = lastTypingLift.flatMap {
+                    $0.onMirror == relanding.onMirror ? time - $0.time : nil
+                }
+                if TouchRollover.isPalm(isSplit: isSplit, landing: relanding, sinceTypingLift: sinceLift) {
+                    lastNote = .ignoredAsPalm
+                    reset()
+                    return [.abandon]
+                }
+                lastNote = .relocated
+                landing = relanding
+                lastPoint = point
+                lastSampleTime = time
+                startPoint = point
+                travel = 0
+                return [.abandon, .begin(point)]
             }
             lastPoint = point
             lastSampleTime = time
@@ -1656,11 +1710,19 @@ struct TouchSequencer<Touch: Hashable> {
         return silent
     }
 
+    /// Forgets the gesture without acting on it: the keyboard is leaving
+    /// the screen and no lift will arrive.
+    mutating func cancelAll() {
+        reset()
+        lastNote = nil
+    }
+
     private mutating func reset() {
         primary = nil
         isActive = false
         lastPoint = nil
         startPoint = nil
         travel = 0
+        moves = 0
     }
 }

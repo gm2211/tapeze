@@ -415,6 +415,8 @@ class KeyboardState: ObservableObject {
     /// Set by the keyboard view; the extension's controller sends every touch
     /// from its own touch view here.
     var touchHandler: ((ObjectIdentifier, MultiTouchSurface.Phase, MultiTouchSurface.Sample) -> Void)?
+    /// Drops every gesture in progress without acting on it.
+    var cancelTouches: (() -> Void)?
 
     /// The height the keys are laid out in: the chosen height, or less when
     /// the system gave the keyboard less room.

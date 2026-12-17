@@ -629,6 +629,13 @@ struct KeyboardView: View {
             state.touchHandler = { touch, phase, sample in
                 routeTouch(touch, phase: phase, sample: sample)
             }
+            // The keyboard is leaving the screen: no finger still down will
+            // be heard from again. A held backspace went on deleting.
+            state.cancelTouches = {
+                touchSequencer.cancelAll()
+                touchFrames.frames.keepOnly([])
+                abandonStaleGesture()
+            }
         }
         .onDisappear {
             cancelNumberLongPress()
@@ -1015,7 +1022,12 @@ struct KeyboardView: View {
         )
         // A contact set aside next to an edge control: if a character is
         // typed in the next moment, it may be the wrong one of the two.
-        if state.glitches.isEnabled, let note = touchSequencer.lastNote, note != .committedEarlier {
+        if state.glitches.isEnabled, touchSequencer.lastNote == .relocated {
+            state.glitches.save(
+                "A touchdown was reported away from the finger: the next sample was over \(Int(TouchSequencer<ObjectIdentifier>.misplacedJump))pt off within \(Int(TouchSequencer<ObjectIdentifier>.misplacedWindow * 1000))ms. The gesture was read from that sample, \(Self.describeZone(landingZone)). \(gestureLanding ?? "")",
+                kind: "touchdown misplaced"
+            )
+        } else if state.glitches.isEnabled, let note = touchSequencer.lastNote, note != .committedEarlier {
             let side = isSplit && railOnRight != onMirror ? "inner" : "outer"
             state.glitches.suspect(
                 "Two contacts on one half, one on backspace or return (rail on the half's \(side) side): one was \(note.rawValue), contact radius \(Int(radius))pt",
@@ -1038,7 +1050,9 @@ struct KeyboardView: View {
             // finger's half; a new gesture takes the half it landed on.
             if case .begin = step {
                 gestureHalfIsMirror = onMirror
-                gestureLanding = landingNote
+                // A gesture begun again from its first move keeps the note
+                // of how its finger was first heard of.
+                if phase == .began { gestureLanding = landingNote }
             }
             activateHalf(onMirror: gestureHalfIsMirror)
             switch step {
@@ -1058,7 +1072,7 @@ struct KeyboardView: View {
                 abandonStaleGesture()
             }
         }
-        if phase == .began, state.glitches.isEnabled, activeBridge == .backspace,
+        if state.glitches.isEnabled, activeBridge == .backspace,
            steps.contains(.begin(point)) {
             state.glitches.railLanding = Self.describeRailLanding(
                 fromKeys: railOnRight
@@ -1069,6 +1083,14 @@ struct KeyboardView: View {
                 rolledOver: touchSequencer.lastNote == .committedEarlier,
                 side: isSplit ? (railOnRight != onMirror ? "inner" : "outer") : nil
             )
+        }
+    }
+
+    private static func describeZone(_ zone: TouchLanding.Zone) -> String {
+        switch zone {
+        case .edgeControl: return "on backspace or return"
+        case .typing: return "on the keys"
+        case .other: return "off the keys"
         }
     }
 
@@ -1493,6 +1515,14 @@ struct KeyboardView: View {
         }
         parts.append(String(format: "with %d queued samples, the first %.0fpt from there", sample.coalescedCount, sample.coalescedShift))
         parts.append("contact radius \(Int(sample.radius))pt")
+        // Which screen the keyboard was on, and how far across its window
+        // the finger was: a touchdown pinned to a window's edge shows here.
+        if let window = sample.window, let size = sample.windowSize, let screen = sample.screenSize {
+            parts.append(String(
+                format: "%.0fpt across a window %.0fx%.0f on a screen %.0fx%.0f",
+                window.x, size.width, size.height, screen.width, screen.height
+            ))
+        }
         if let live = sample.liveTouches {
             parts.append("\(max(live.count - 1, 0)) other fingers down")
         }
@@ -3806,6 +3836,9 @@ struct MultiTouchSurface: UIViewRepresentable {
         /// is from where it is now. A late first report means part of the
         /// stroke happened before the keyboard heard of it.
         var beganLatency: TimeInterval? = nil
+        /// At touchdown only: the touch's window and that window's screen.
+        var windowSize: CGSize? = nil
+        var screenSize: CGSize? = nil
         var coalescedCount: Int = 0
         var coalescedShift: CGFloat = 0
     }
@@ -3885,6 +3918,10 @@ struct MultiTouchSurface: UIViewRepresentable {
                     liveTouches: live
                 )
                 sample.beganLatency = latency
+                if phase == .began, let window = space.window {
+                    sample.windowSize = window.bounds.size
+                    sample.screenSize = window.windowScene?.screen.bounds.size
+                }
                 sample.coalescedCount = queued
                 sample.coalescedShift = shift
                 onTouch?(ObjectIdentifier(touch), phase, sample)

@@ -613,6 +613,9 @@ class KeyboardViewController: UIInputViewController {
         shownTimer = nil
         removeBleedSurfaces()
         fingersDown.removeAll()
+        // A finger down now never lifts as far as we hear: stop a held
+        // backspace repeating into whatever has focus next.
+        keyboardState.cancelTouches?()
         disappearCount += 1
         if isDictatingInKeyboard || dictationModel.isVisible {
             finishDictation()
