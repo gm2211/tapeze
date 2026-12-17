@@ -20,6 +20,7 @@ targets:
       - path: tapeze
       - path: tapezeKeyboard/KeyboardView.swift
       - path: tapezeKeyboard/KeyView.swift
+      - path: tapezeKeyboard/TouchProbe.swift
       - path: tapezeKeyboard/KeyboardLayout.swift
       - path: tapezeKeyboard/KeyboardState.swift
       - path: tapezeKeyboard/GestureEngine.swift

@@ -1196,6 +1196,9 @@ struct KeyboardView: View {
         activeTrailOffsetX = pendingTrailOffsetX
         longPressTriggered = false
         activeBridge = bridge(at: point, ctx: ctx)
+        #if DEBUG
+        TouchProbe.log("zone", ["zone": "\(activeBridge)", "half": gestureHalfIsMirror ? "right" : "left", "at": TouchProbe.point(point)])
+        #endif
 
         switch activeBridge {
         case .space:
@@ -1273,6 +1276,9 @@ struct KeyboardView: View {
     }
 
     private func finishLogicalGesture(at point: CGPoint, ctx: GestureLayoutContext) {
+        #if DEBUG
+        defer { TouchProbe.log("finish", ["at": TouchProbe.point(point)]) }
+        #endif
         let bridge = activeBridge
         cancelNumberLongPress()
         cancelMicHold()
@@ -1632,6 +1638,25 @@ struct KeyboardView: View {
         if phase == .began {
             syncHitLayout(g.hitLayout)
         }
+        #if DEBUG
+        if phase == .began {
+            let shown = state.layoutProbes.live()
+            TouchProbe.log("read", [
+                "canvasPoint": TouchProbe.point(point),
+                "canvas": [Double(g.totalWidth), Double(g.totalHeight)],
+                "reach": [Double(frame.reach.left), Double(frame.reach.right)],
+                "drift": frame.drift?.summary ?? "",
+                "split": g.splitMirror != nil,
+                "gridX": Double(g.layoutOriginX), "gridW": Double(g.mainGridWidth),
+                "mirrorGridX": g.splitMirror.map { Double($0.gridX) } ?? -1,
+                "mirrorDx": Double(g.splitMirror?.offset(forX: point.x) ?? 0),
+                "railW": Double(g.backspaceRailWidth), "keyW": Double(g.keyWidth), "keyH": Double(g.keyHeight),
+                "drawnSurface": TouchProbe.rect(shown?.surface),
+                "drawnGrid": TouchProbe.rect(shown?.primary),
+                "drawnMirror": TouchProbe.rect(shown?.mirror),
+            ])
+        }
+        #endif
         // While the emoji picker is open, the mirror half is inert rather than
         // shifted onto the picker, which covers the primary half.
         let dx = splitTouchOffset(
@@ -3836,6 +3861,9 @@ struct MultiTouchSurface: UIViewRepresentable {
             let space = reportingSpace ?? self
             let live = event?.allTouches.map { Set($0.map(ObjectIdentifier.init)) }
             for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+                #if DEBUG
+                TouchProbe.touch(touch, phase: "\(phase)", event: event, view: space)
+                #endif
                 var latency: TimeInterval?
                 var queued = 0
                 var shift: CGFloat = 0

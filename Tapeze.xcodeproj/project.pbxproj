@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03BD03B3C68CD6E05B779EBF /* TouchProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AA46F02E1A7372CB644415 /* TouchProbe.swift */; };
 		051231CA31E49B31EDB30613 /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BFA103EB21C944D1ED1E3FB /* KeyboardView.swift */; };
 		06643E40020E2F9D5065CEE8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BDF479B266AC46B38A165EBD /* PrivacyInfo.xcprivacy */; };
 		0FA89D44C5462EA3372B545B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FC0986E8A4D6EBD7CCABC39 /* Assets.xcassets */; };
@@ -18,6 +19,7 @@
 		68FE2D9559FF8F83FC3AF282 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB702C308CAFB4918684F7FB /* KeyboardViewController.swift */; };
 		75DAD7B29C31AC4DC7754D8D /* DictationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BF5F1D16CD3F0CA736CAE7 /* DictationView.swift */; };
 		7E5B595A04E25FA8C7939E87 /* GestureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4019213444657153ECC6ED69 /* GestureEngine.swift */; };
+		84C572E45E0873F5DD198DDA /* TouchProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AA46F02E1A7372CB644415 /* TouchProbe.swift */; };
 		87F2257ADF0FF3163578E76A /* tapezeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB8DB47EFFA28FC07968AA2C /* tapezeApp.swift */; };
 		8D961D4234CF59D7A8A17804 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D740FBDDF81BCDD2DA60ACC /* KeyboardLayout.swift */; };
 		91E49CFDFA7DE2844220F1B4 /* GestureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4019213444657153ECC6ED69 /* GestureEngine.swift */; };
@@ -75,6 +77,7 @@
 		9FC0986E8A4D6EBD7CCABC39 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A948DBF37317F20F081389F2 /* tapezeKeyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = tapezeKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB702C308CAFB4918684F7FB /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		B1AA46F02E1A7372CB644415 /* TouchProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchProbe.swift; sourceTree = "<group>"; };
 		BB8DB47EFFA28FC07968AA2C /* tapezeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = tapezeApp.swift; sourceTree = "<group>"; };
 		BDF479B266AC46B38A165EBD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E18CE7D7C261C79705A0F1A4 /* DictationText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationText.swift; sourceTree = "<group>"; };
@@ -122,6 +125,7 @@
 				F6649422907571F40D06C1C0 /* KeyView.swift */,
 				5297B08F426C3D92CBCB9455 /* PrivacyInfo.xcprivacy */,
 				4F8C2F6BAFFB4DE24EA5954F /* tapezeKeyboard.entitlements */,
+				B1AA46F02E1A7372CB644415 /* TouchProbe.swift */,
 			);
 			path = tapezeKeyboard;
 			sourceTree = "<group>";
@@ -249,6 +253,7 @@
 				8D961D4234CF59D7A8A17804 /* KeyboardLayout.swift in Sources */,
 				66175F7CB3381FA6BEDE75F5 /* KeyboardState.swift in Sources */,
 				6205AEA3B181AFFCE9429FA4 /* KeyboardView.swift in Sources */,
+				03BD03B3C68CD6E05B779EBF /* TouchProbe.swift in Sources */,
 				87F2257ADF0FF3163578E76A /* tapezeApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -267,6 +272,7 @@
 				524F6029E5CB4BC89300A2DA /* KeyboardState.swift in Sources */,
 				051231CA31E49B31EDB30613 /* KeyboardView.swift in Sources */,
 				68FE2D9559FF8F83FC3AF282 /* KeyboardViewController.swift in Sources */,
+				84C572E45E0873F5DD198DDA /* TouchProbe.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
