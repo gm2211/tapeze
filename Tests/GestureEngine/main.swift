@@ -2013,5 +2013,65 @@ do {
     expect("from the far side of the key still types", read([190, 230, 270, 320]), "false")
 }
 
+print("\nTouchdown reported away from the finger")
+do {
+    // Build 133 on the Duo's inner display (view 801x332, key and rail 88):
+    // ten taps on the right half's backspace each arrived as a touchdown 33pt
+    // short of the rail, one move 53-101pt further on at the same height,
+    // and the lift. Read from the touchdown they typed ")" or deleted a
+    // word part. Read from the first move they are taps on backspace.
+    let key = TouchLanding(zone: .typing, onMirror: true)
+    let edge = TouchLanding(zone: .edgeControl, onMirror: true)
+    func play(_ samples: [(x: CGFloat, t: TimeInterval, landing: TouchLanding)]) -> (steps: String, note: String) {
+        var sequencer = TouchSequencer<Int>()
+        var steps: [String] = []
+        var note = "none"
+        for (i, s) in samples.enumerated() {
+            let phase: TouchSequencer<Int>.Phase = i == 0 ? .began : i == samples.count - 1 ? .ended : .moved
+            for step in sequencer.handle(1, phase: phase, at: CGPoint(x: s.x, y: 100), landing: s.landing, isSplit: true, time: s.t, radius: 17) {
+                switch step {
+                case .begin(let p): steps.append("begin@\(Int(p.x))")
+                case .move(let p): steps.append("move@\(Int(p.x))")
+                case .finish(let p): steps.append("finish@\(Int(p.x))")
+                case .abandon: steps.append("abandon")
+                }
+            }
+            if let n = sequencer.lastNote { note = "\(n)" }
+        }
+        return (steps.joined(separator: " "), note)
+    }
+    for reach in [53, 61, 77, 79, 88, 94, 101] as [CGFloat] {
+        let got = play([(672, 10, key), (672 + reach, 10.008, edge), (672 + reach, 10.033, edge)])
+        let at = Int(672 + reach)
+        expect("a tap \(Int(reach) - 33)pt into the rail, touchdown pinned 33pt short, is a press on the rail",
+               got.steps, "begin@672 abandon begin@\(at) finish@\(at)")
+        expect("and is noted", got.note, "relocated")
+    }
+    // A late first report (the main thread was busy) still jumps.
+    expect("the same tap heard 16ms on is a press on the rail",
+           play([(672, 10, key), (740, 10.016, edge), (740, 10.04, edge)]).steps, "begin@672 abandon begin@740 finish@740")
+    // Real fingers: fast flicks from the report's other strokes, 6-11
+    // samples over 50-120ms.
+    expect("a fast flick onto the rail stays a stroke from the key",
+           play([(672, 10, key), (684, 10.008, key), (706, 10.016, edge), (730, 10.024, edge), (745, 10.04, edge)]).steps,
+           "begin@672 move@684 move@706 move@730 finish@745")
+    expect("a flick landing already at 2500pt/s stays a stroke",
+           play([(672, 10, key), (692, 10.008, key), (712, 10.016, edge), (712, 10.03, edge)]).steps,
+           "begin@672 move@692 move@712 finish@712")
+    expect("a 40pt first move after a 60ms stall stays a stroke",
+           play([(672, 10, key), (712, 10.06, edge), (712, 10.08, edge)]).steps, "begin@672 move@712 finish@712")
+    expect("a far second move is a stroke, not a jump",
+           play([(672, 10, key), (674, 10.008, key), (740, 10.016, edge), (740, 10.03, edge)]).steps,
+           "begin@672 move@674 move@740 finish@740")
+    expect("a tap that only lifts is untouched", play([(672, 10, key), (672, 10.05, key)]).steps, "begin@672 finish@672")
+    // The hand guard still applies where the finger really was.
+    var sequencer = TouchSequencer<Int>()
+    _ = sequencer.handle(1, phase: .began, at: CGPoint(x: 672, y: 100), landing: key, isSplit: true, time: 10, radius: 20)
+    let palm = TouchLanding(zone: .edgeControl, onMirror: true, radius: 50)
+    let steps = sequencer.handle(1, phase: .moved, at: CGPoint(x: 740, y: 100), landing: palm, isSplit: true, time: 10.008, radius: 50)
+    expect("a palm-sized contact that jumps onto the outer rail is dropped", steps == [.abandon] ? "abandon" : "\(steps)", "abandon")
+    expect("thresholds", "\(TouchSequencer<Int>.touchdownWasMisplaced(jump: 29, after: 0.008)) \(TouchSequencer<Int>.touchdownWasMisplaced(jump: 33, after: 0.008)) \(TouchSequencer<Int>.touchdownWasMisplaced(jump: 33, after: 0.02))", "false true false")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

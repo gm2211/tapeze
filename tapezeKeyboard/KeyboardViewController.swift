@@ -49,6 +49,9 @@ class KeyboardViewController: UIInputViewController {
         let keyboardView = KeyboardView(
             state: keyboardState,
             onCharacter: { [weak self] char in
+                #if DEBUG
+                TouchProbe.log("action", ["do": "type", "char": char])
+                #endif
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
@@ -59,6 +62,9 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onBackspace: { [weak self] in
+                #if DEBUG
+                TouchProbe.log("action", ["do": "deleteChar"])
+                #endif
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteBackward() }) == true { return }
                 self?.dictationWillType()
@@ -69,6 +75,9 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onDeleteWord: { [weak self] in
+                #if DEBUG
+                TouchProbe.log("action", ["do": "deleteWord"])
+                #endif
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteWordBackward() }) == true { return }
                 self?.dictationWillType()
@@ -77,6 +86,9 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onDeleteWordPart: { [weak self] in
+                #if DEBUG
+                TouchProbe.log("action", ["do": "deleteWordPart"])
+                #endif
                 self?.noteKeystroke()
                 if self?.editDictation({ $0.deleteWordPartBackward() }) == true { return }
                 self?.dictationWillType()
@@ -92,6 +104,9 @@ class KeyboardViewController: UIInputViewController {
                 self?.scheduleInputContextUpdate()
             },
             onEnter: { [weak self] in
+                #if DEBUG
+                TouchProbe.log("action", ["do": "enter"])
+                #endif
                 self?.noteKeystroke()
                 // Return in the bar's editor means "done fixing": listen again.
                 if self?.dictationModel.edit != nil {
@@ -561,6 +576,11 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        #if DEBUG
+        TouchProbe.watchMainThread()
+        TouchProbe.log("appeared", ["view": TouchProbe.rect(view.convert(view.bounds, to: nil)),
+                                    "host": hostBundleIdentifierForProbe])
+        #endif
         isOnScreen = true
         heightCorrectionsThisAppearance = 0
         layoutHealsThisAppearance = 0
@@ -575,12 +595,27 @@ class KeyboardViewController: UIInputViewController {
         inKeyboardDictation.checkSpeechModelSoon()
     }
 
+    #if DEBUG
+    /// The app being typed into, where iOS still lets an extension see it.
+    private var hostBundleIdentifierForProbe: String {
+        let key = "_hostApplicationBundleIdentifier"
+        guard let parent, parent.responds(to: NSSelectorFromString(key)) else { return "unavailable" }
+        return parent.value(forKey: key) as? String ?? "unknown"
+    }
+    #endif
+
     override func viewWillDisappear(_ animated: Bool) {
+        #if DEBUG
+        TouchProbe.log("disappear")
+        #endif
         isLeaving = true
         shownTimer?.invalidate()
         shownTimer = nil
         removeBleedSurfaces()
         fingersDown.removeAll()
+        // A finger down now never lifts as far as we hear: stop a held
+        // backspace repeating into whatever has focus next.
+        keyboardState.cancelTouches?()
         disappearCount += 1
         if isDictatingInKeyboard || dictationModel.isVisible {
             finishDictation()
@@ -1081,6 +1116,20 @@ class KeyboardViewController: UIInputViewController {
         if keyboardState.displayHeightLimit != limit {
             keyboardState.displayHeightLimit = limit
         }
+        #if DEBUG
+        TouchProbe.logIfChanged("screen", [
+            "screen": TouchProbe.rect(screen.bounds),
+            "native": TouchProbe.rect(screen.nativeBounds),
+            "isMain": screen === UIScreen.main,
+            "scene": String(describing: type(of: window.windowScene!)),
+            "orientation": window.windowScene?.interfaceOrientation.rawValue ?? -1,
+            "window": TouchProbe.rect(window.bounds),
+            "view": TouchProbe.rect(view.convert(view.bounds, to: nil)),
+            "cap": limit.map { Double($0) } ?? -1,
+            "config": configuration.rawValue,
+            "traits": "\(traitCollection.horizontalSizeClass.rawValue)\(traitCollection.verticalSizeClass.rawValue)",
+        ])
+        #endif
         updateSizeReadout(screen: screen, limit: limit)
 
         if keyboardState.screenConfiguration != configuration {
