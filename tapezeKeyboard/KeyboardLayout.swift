@@ -1875,15 +1875,15 @@ struct PinnedTouchdowns: Equatable {
     /// screen's far edges, those edges are lines.
     mutating func noteWindow(origin: CGPoint, size: CGSize, screen: CGSize) {
         guard screen.width > 1, screen.height > 1 else { return }
-        if origin.x + size.width > screen.width + 1 { add(screen.width - origin.x, to: &xLines) }
-        if origin.y + size.height > screen.height + 1 { add(screen.height - origin.y, to: &yLines) }
+        if origin.x + size.width > screen.width + 1 { Self.add(screen.width - origin.x, to: &xLines) }
+        if origin.y + size.height > screen.height + 1 { Self.add(screen.height - origin.y, to: &yLines) }
     }
 
     /// A touchdown at `touchdown` whose next sample was at `next`, a jump
     /// no finger makes (see `TouchSequencer.touchdownWasMisplaced`).
     mutating func learn(touchdown: CGPoint, next: CGPoint) {
-        if abs(next.x - touchdown.x) >= Self.learnedAxisShift { add(touchdown.x, to: &xLines) }
-        if abs(next.y - touchdown.y) >= Self.learnedAxisShift { add(touchdown.y, to: &yLines) }
+        if abs(next.x - touchdown.x) >= Self.learnedAxisShift { Self.add(touchdown.x, to: &xLines) }
+        if abs(next.y - touchdown.y) >= Self.learnedAxisShift { Self.add(touchdown.y, to: &yLines) }
     }
 
     /// Whether a touchdown here, in the window's coordinates, sits on a line.
@@ -1897,14 +1897,12 @@ struct PinnedTouchdowns: Equatable {
         yLines = []
     }
 
-    private func has(_ value: CGFloat, in lines: [CGFloat]) -> Bool {
-        lines.contains { abs($0 - value) <= Self.tolerance }
-    }
-
-    private mutating func add(_ value: CGFloat, to lines: inout [CGFloat]) {
-        guard value.isFinite, !has(value, in: lines) else { return }
+    // Static: an instance method taking one of its own arrays `inout` is an
+    // overlapping access to `self`.
+    private static func add(_ value: CGFloat, to lines: inout [CGFloat]) {
+        guard value.isFinite, !lines.contains(where: { abs($0 - value) <= tolerance }) else { return }
         lines.append(value)
-        if lines.count > Self.maxLines { lines.removeFirst(lines.count - Self.maxLines) }
+        if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
     }
 }
 
