@@ -908,6 +908,9 @@ class KeyboardViewController: UIInputViewController {
     private var pinnedTouchdowns = PinnedTouchdowns()
     /// Touchdowns held back until the finger's next sample.
     private var heldTouchdowns: [ObjectIdentifier: MultiTouchSurface.Sample] = [:]
+    /// How long a touchdown on a pinning line waits for the finger's next
+    /// sample before it is taken as it came.
+    private static let pinnedHoldTime: TimeInterval = 0.04
     /// Each finger's touchdown until its next sample, to notice a jump.
     private var freshTouchdowns: [ObjectIdentifier: MultiTouchSurface.Sample] = [:]
 
@@ -932,6 +935,15 @@ class KeyboardViewController: UIInputViewController {
             }
             if pinnedTouchdowns.isPinned(at) {
                 heldTouchdowns[touch] = sample
+                // A finger that really is on the line and stays still sends
+                // nothing more until it lifts: after a moment take the
+                // touchdown as it came, so a hold still repeats or opens its
+                // picker. A pinned touchdown is corrected within 8-17ms.
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.pinnedHoldTime) { [weak self] in
+                    guard let self, let down = self.heldTouchdowns[touch], down.time == sample.time else { return }
+                    self.heldTouchdowns[touch] = nil
+                    self.keyboardState.touchHandler?(touch, .began, down)
+                }
                 return nil
             }
             freshTouchdowns[touch] = sample
@@ -970,6 +982,31 @@ class KeyboardViewController: UIInputViewController {
                    jump: hypot(at.x - from.x, at.y - from.y), after: sample.time - down.time
                ) {
                 pinnedTouchdowns.learn(touchdown: from, next: at)
+                guard phase != .cancelled else { return sample }
+                // Start the finger over from here: dropping it and landing
+                // it again redoes everything decided at the touchdown,
+                // which half it is on included.
+                keyboardState.touchHandler?(touch, .cancelled, down)
+                var began = sample
+                began.beganLatency = down.beganLatency
+                began.coalescedCount = down.coalescedCount
+                began.coalescedShift = down.coalescedShift
+                began.windowSize = down.windowSize
+                began.screenSize = down.screenSize
+                began.windowOriginOnScreen = down.windowOriginOnScreen
+                began.pinnedFrom = from
+                keyboardState.touchHandler?(touch, .began, began)
+                keyboardState.glitches.save(
+                    String(
+                        format: "A touchdown was reported away from the finger; the finger was read from its next sample, %.0fpt across and %.0fpt down from there, %.0fms later. Touchdown at %.0f,%.0f of a window %.0fx%.0f at %.0f,%.0f on a screen %.0fx%.0f",
+                        at.x - from.x, at.y - from.y, (sample.time - down.time) * 1000, from.x, from.y,
+                        down.windowSize?.width ?? 0, down.windowSize?.height ?? 0,
+                        down.windowOriginOnScreen?.x ?? 0, down.windowOriginOnScreen?.y ?? 0,
+                        down.screenSize?.width ?? 0, down.screenSize?.height ?? 0
+                    ),
+                    kind: "touchdown misplaced"
+                )
+                return phase == .ended ? sample : nil
             }
             return sample
         }
