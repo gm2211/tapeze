@@ -1523,6 +1523,12 @@ struct KeyboardView: View {
                 window.x, size.width, size.height, screen.width, screen.height
             ))
         }
+        if let from = sample.pinnedFrom, let window = sample.window {
+            parts.append(String(
+                format: "its touchdown was reported on a line known to pin touchdowns, %.0fpt across and %.0fpt down from here, and was read from the next sample",
+                from.x - window.x, from.y - window.y
+            ))
+        }
         if let live = sample.liveTouches {
             parts.append("\(max(live.count - 1, 0)) other fingers down")
         }
@@ -3839,6 +3845,12 @@ struct MultiTouchSurface: UIViewRepresentable {
         /// At touchdown only: the touch's window and that window's screen.
         var windowSize: CGSize? = nil
         var screenSize: CGSize? = nil
+        /// The window's origin on its screen.
+        var windowOriginOnScreen: CGPoint? = nil
+        /// Set when the touchdown was held back as pinned (see
+        /// `PinnedTouchdowns`) and this sample stands in for it: where, in
+        /// the window, the touchdown was reported.
+        var pinnedFrom: CGPoint? = nil
         var coalescedCount: Int = 0
         var coalescedShift: CGFloat = 0
     }
@@ -3920,7 +3932,9 @@ struct MultiTouchSurface: UIViewRepresentable {
                 sample.beganLatency = latency
                 if phase == .began, let window = space.window {
                     sample.windowSize = window.bounds.size
-                    sample.screenSize = window.windowScene?.screen.bounds.size
+                    let screen = window.windowScene?.screen ?? window.screen
+                    sample.screenSize = screen.bounds.size
+                    sample.windowOriginOnScreen = window.convert(CGPoint.zero, to: screen.coordinateSpace)
                 }
                 sample.coalescedCount = queued
                 sample.coalescedShift = shift
