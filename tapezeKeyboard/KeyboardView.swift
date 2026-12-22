@@ -80,6 +80,8 @@ struct KeyboardView: View {
     @State private var emojiDragStart: (offset: CGFloat, y: CGFloat)?
     @State private var emojiSamples: [(y: CGFloat, time: TimeInterval)] = []
     @State private var emojiDidScroll = false
+    /// The tool column touch in progress landed on emoji search.
+    @State private var toolTouchIsSearch = false
     /// Which finger drives the current logical gesture, and where it is.
     @State private var touchSequencer = TouchSequencer<ObjectIdentifier>()
     /// Horizontal shift applied to each finger that landed on the split
@@ -460,6 +462,18 @@ struct KeyboardView: View {
                             )
                         )
                     }
+                }
+
+                if showsToolColumn, let query = state.emojiSearchQuery {
+                    EmojiSearchView(
+                        model: emojiPicker,
+                        query: query,
+                        layout: emojiSearchLayout(size: toolColumnFrame.size),
+                        theme: state.theme
+                    )
+                    .frame(width: toolColumnFrame.width, height: toolColumnFrame.height)
+                    .position(x: toolColumnFrame.midX, y: toolColumnFrame.midY)
+                    .allowsHitTesting(false)
                 }
 
                 if state.isEmojiPickerOpen {
@@ -1546,6 +1560,8 @@ struct KeyboardView: View {
         cancelToolHold()
         emojiDragStart = nil
         emojiPicker.pressed = nil
+        emojiPicker.searchPressed = nil
+        toolTouchIsSearch = false
         gestureEngine.touchCancelled()
         cancelNumberLongPress()
         cancelMicHold()
@@ -2440,6 +2456,11 @@ struct KeyboardView: View {
     }
 
     private func beginToolTouch(at point: CGPoint, ctx: GestureLayoutContext) {
+        toolTouchIsSearch = state.emojiSearchQuery != nil
+        if toolTouchIsSearch {
+            beginSearchTouch(at: point, ctx: ctx)
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         toolDragStart = (toolWheel.offset, point.y)
         toolSamples = [(point.y, now)]
@@ -2484,6 +2505,10 @@ struct KeyboardView: View {
     }
 
     private func moveToolTouch(to point: CGPoint, ctx: GestureLayoutContext) {
+        if toolTouchIsSearch {
+            moveSearchTouch(to: point, ctx: ctx)
+            return
+        }
         guard let start = toolDragStart else { return }
         let dy = point.y - start.y
         if !toolDidScroll, abs(dy) > ToolColumnMetrics.tapSlop {
@@ -2504,6 +2529,11 @@ struct KeyboardView: View {
     }
 
     private func endToolTouch(at point: CGPoint, ctx: GestureLayoutContext) {
+        if toolTouchIsSearch {
+            toolTouchIsSearch = false
+            endSearchTouch(at: point, ctx: ctx)
+            return
+        }
         cancelToolHold()
         defer {
             toolDragStart = nil
@@ -2619,7 +2649,11 @@ struct KeyboardView: View {
     }
 
     private func typeEmoji(_ emoji: String) {
+        // While search is open the keys type the query; a picked emoji
+        // still goes to the field.
+        state.isTypingPickedEmoji = true
         onCharacter(emoji)
+        state.isTypingPickedEmoji = false
         state.recordEmojiUse(emoji)
         state.afterCharacterInserted()
     }
@@ -2680,6 +2714,8 @@ struct KeyboardView: View {
             switch layout.barTarget(at: local) {
             case .abc:
                 state.isEmojiPickerOpen = false
+            case .search:
+                openEmojiSearch()
             case .backspace:
                 onBackspace()
             case .category(let index):
@@ -2712,6 +2748,93 @@ struct KeyboardView: View {
             emojiPicker.offset = resting
         }
         emojiPicker.section = layout.section(atOffset: resting)
+    }
+
+    // MARK: - Emoji search
+
+    /// Search takes the tool column's place and hands the keys back, so they
+    /// type the query.
+    private func openEmojiSearch() {
+        emojiPicker.searchOffset = 0
+        emojiPicker.searchPressed = nil
+        state.isEmojiPickerOpen = false
+        state.emojiSearchQuery = ""
+    }
+
+    private var emojiSearchResults: [String] {
+        emojiPicker.searchResults(for: state.emojiSearchQuery ?? "", recents: state.rankedEmoji)
+    }
+
+    private func emojiSearchLayout(size: CGSize) -> EmojiSearchLayout {
+        EmojiSearchLayout(size: size, results: emojiSearchResults)
+    }
+
+    private func searchLocal(_ point: CGPoint, _ ctx: GestureLayoutContext) -> CGPoint {
+        CGPoint(x: point.x - ctx.toolColumnFrame.minX, y: point.y - ctx.toolColumnFrame.minY)
+    }
+
+    private func beginSearchTouch(at point: CGPoint, ctx: GestureLayoutContext) {
+        let layout = emojiSearchLayout(size: ctx.toolColumnFrame.size)
+        // A new query may have fewer rows than the old scroll reached.
+        emojiPicker.searchOffset = min(emojiPicker.searchOffset, layout.maxOffset)
+        emojiDidScroll = false
+        emojiDragStart = (emojiPicker.searchOffset, point.y)
+        emojiSamples = [(point.y, ProcessInfo.processInfo.systemUptime)]
+        emojiPicker.searchPressed = layout.target(at: searchLocal(point, ctx), offset: emojiPicker.searchOffset)
+    }
+
+    private func moveSearchTouch(to point: CGPoint, ctx: GestureLayoutContext) {
+        guard let start = emojiDragStart else { return }
+        let dy = point.y - start.y
+        if !emojiDidScroll, abs(dy) > ToolColumnMetrics.tapSlop {
+            emojiDidScroll = true
+            emojiPicker.searchPressed = nil
+        }
+        guard emojiDidScroll else { return }
+        let layout = emojiSearchLayout(size: ctx.toolColumnFrame.size)
+        emojiPicker.searchOffset = ToolColumnMetrics.dragged(start.offset - dy, maxOffset: layout.maxOffset)
+        let now = ProcessInfo.processInfo.systemUptime
+        emojiSamples.append((point.y, now))
+        emojiSamples.removeAll { now - $0.time > 0.1 }
+    }
+
+    private func endSearchTouch(at point: CGPoint, ctx: GestureLayoutContext) {
+        let began = emojiPicker.searchPressed
+        defer {
+            emojiDragStart = nil
+            emojiPicker.searchPressed = nil
+            emojiSamples = []
+        }
+        guard emojiDragStart != nil else { return }
+        let layout = emojiSearchLayout(size: ctx.toolColumnFrame.size)
+
+        if !emojiDidScroll {
+            // Only a tap that lifts on what it pressed counts.
+            let target = layout.target(at: searchLocal(point, ctx), offset: emojiPicker.searchOffset)
+            guard let target, target == began else { return }
+            switch target {
+            case .field:
+                state.editEmojiSearch(.clear)
+                emojiPicker.searchOffset = 0
+            case .done:
+                state.editEmojiSearch(.finish)
+            case .emoji(let emoji):
+                typeEmoji(emoji)
+            }
+            return
+        }
+
+        var velocity: CGFloat = 0
+        if let first = emojiSamples.first, let last = emojiSamples.last, last.time - first.time > 0.008 {
+            velocity = -(last.y - first.y) / CGFloat(last.time - first.time)
+        }
+        let resting = ToolColumnMetrics.resting(
+            offset: emojiPicker.searchOffset, velocity: velocity,
+            rowHeight: layout.cellHeight, maxOffset: layout.maxOffset
+        )
+        withAnimation(.spring(response: 0.42, dampingFraction: 1)) {
+            emojiPicker.searchOffset = resting
+        }
     }
 
     // MARK: - Hold: numbers and accents
@@ -4452,6 +4575,28 @@ final class EmojiPickerModel: ObservableObject {
     @Published var offset: CGFloat = 0
     @Published var section: Int = 0
     @Published var pressed: String?
+    /// Search's own scroll position and pressed part.
+    @Published var searchOffset: CGFloat = 0
+    @Published var searchPressed: EmojiSearchLayout.Target?
+
+    private var lastQuery: String?
+    private var lastPoolCount = -1
+    private var lastResults: [String] = []
+
+    /// Matches for `query`, worked out once per query rather than per touch.
+    func searchResults(for query: String, recents: [String]) -> [String] {
+        if query == lastQuery, recents.count == lastPoolCount { return lastResults }
+        lastQuery = query
+        lastPoolCount = recents.count
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            lastResults = recents
+        } else {
+            lastResults = EmojiSearch.results(
+                for: query, in: recents + EmojiCatalog.categories.flatMap(\.emoji)
+            )
+        }
+        return lastResults
+    }
 }
 
 /// The full emoji grid that covers the keys. Touches are handled by the
@@ -4492,6 +4637,11 @@ private struct EmojiPickerView: View {
                     .frame(width: EmojiPickerLayout.abcWidth - 8, height: 28)
                     .background(RoundedRectangle(cornerRadius: 7).fill(theme.keyBackground))
                     .frame(width: EmojiPickerLayout.abcWidth)
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(theme.specialTextColor)
+                    .frame(width: EmojiPickerLayout.searchWidth)
+                    .accessibilityLabel("Search emoji")
                 ForEach(Array(tabIcons.enumerated()), id: \.offset) { index, icon in
                     Text(icon)
                         .font(.system(size: 17))
@@ -4523,6 +4673,117 @@ private struct EmojiPickerView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 8)
                                 .fill(model.pressed == emoji[index] ? theme.activeKeyBackground : Color.clear)
+                        )
+                } else {
+                    Color.clear.frame(width: layout.cellWidth, height: layout.cellHeight)
+                }
+            }
+        }
+    }
+}
+
+/// Emoji search in the tool column's place: the query at the top, the
+/// matches below, Done at the foot. Touches come through
+/// `EmojiSearchLayout`, like the picker's.
+private struct EmojiSearchView: View {
+    @ObservedObject var model: EmojiPickerModel
+    let query: String
+    let layout: EmojiSearchLayout
+    let theme: KeyboardTheme
+
+    var body: some View {
+        let firstRow = max(Int(model.searchOffset / layout.cellHeight) - 1, 0)
+        let lastRow = min(Int((model.searchOffset + layout.gridHeight) / layout.cellHeight) + 1, layout.rowCount - 1)
+
+        VStack(spacing: 0) {
+            field
+                .frame(height: EmojiSearchLayout.fieldHeight)
+
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if layout.results.isEmpty {
+                    Text(query.isEmpty ? "Type a word" : "No emoji")
+                        .font(.system(size: 13))
+                        .foregroundColor(theme.swipeColor)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 14)
+                } else if lastRow >= firstRow {
+                    ForEach(firstRow...lastRow, id: \.self) { row in
+                        rowView(row)
+                            .frame(width: layout.size.width, height: layout.cellHeight, alignment: .leading)
+                            .offset(y: CGFloat(row) * layout.cellHeight - model.searchOffset)
+                    }
+                }
+            }
+            .frame(width: layout.size.width, height: layout.gridHeight, alignment: .topLeading)
+            .clipped()
+
+            Text("Done")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(theme.specialTextColor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(model.searchPressed == .done ? theme.activeKeyBackground : theme.keyBackground)
+                )
+                .padding(.horizontal, 3)
+                .padding(.vertical, 2)
+                .frame(height: EmojiSearchLayout.doneHeight)
+        }
+        .background(theme.emptyColumnBackground)
+        // New matches start from the top.
+        .onChange(of: query) { _ in model.searchOffset = 0 }
+    }
+
+    private var field: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(theme.swipeColor)
+            if query.isEmpty {
+                Text("Search")
+                    .font(.system(size: 14))
+                    .foregroundColor(theme.swipeColor)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            } else {
+                // The end of a long query stays in view, as in a text field.
+                Text(query + "|")
+                    .font(.system(size: 14))
+                    .foregroundColor(theme.specialTextColor)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Spacer(minLength: 0)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(theme.swipeColor)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(model.searchPressed == .field ? theme.activeKeyBackground : theme.keyBackground)
+        )
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
+        .accessibilityLabel(query.isEmpty ? "Emoji search" : "Emoji search: \(query). Tap to clear")
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: Int) -> some View {
+        let start = row * layout.columns
+        HStack(spacing: 0) {
+            ForEach(0..<layout.columns, id: \.self) { column in
+                let index = start + column
+                if index < layout.results.count {
+                    let emoji = layout.results[index]
+                    Text(emoji)
+                        .font(.system(size: layout.cellHeight * 0.62))
+                        .frame(width: layout.cellWidth, height: layout.cellHeight)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(model.searchPressed == .emoji(emoji) ? theme.activeKeyBackground : Color.clear)
                         )
                 } else {
                     Color.clear.frame(width: layout.cellWidth, height: layout.cellHeight)

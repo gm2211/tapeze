@@ -823,6 +823,43 @@ class KeyboardState: ObservableObject {
     @Published var rankedEmoji: [String] = EmojiUsage.defaults
     /// True while the full emoji picker covers the keys.
     @Published var isEmojiPickerOpen = false
+    /// What is typed into emoji search while it is open, nil when it is not.
+    /// Search sits in the tool column so the keys type the query.
+    @Published var emojiSearchQuery: String?
+    /// Set while a picked emoji is typed, so it reaches the field and not
+    /// the search query.
+    var isTypingPickedEmoji = false
+
+    enum EmojiSearchEdit {
+        case insert(String), deleteBackward, deleteWord, clear, finish
+    }
+
+    /// Sends a keystroke to the open emoji search instead of the field.
+    /// Returns false when search is closed and the field should get it.
+    @discardableResult
+    func editEmojiSearch(_ edit: EmojiSearchEdit) -> Bool {
+        guard var query = emojiSearchQuery, !isTypingPickedEmoji else { return false }
+        switch edit {
+        case .insert(let text):
+            if text == "\n" {
+                emojiSearchQuery = nil
+                return true
+            }
+            query += text.lowercased()
+        case .deleteBackward:
+            if !query.isEmpty { query.removeLast() }
+        case .deleteWord:
+            while query.last == " " { query.removeLast() }
+            while let last = query.last, last != " " { query.removeLast() }
+        case .clear:
+            query = ""
+        case .finish:
+            emojiSearchQuery = nil
+            return true
+        }
+        if query != emojiSearchQuery { emojiSearchQuery = query }
+        return true
+    }
 
     /// Emoji use counts live in the app group, so the app can clear them.
     /// Older builds kept them in the keyboard's own defaults.

@@ -1647,8 +1647,10 @@ struct EmojiPickerLayout: Equatable {
     static let abcWidth: CGFloat = 52
     static let backspaceWidth: CGFloat = 48
 
+    static let searchWidth: CGFloat = 40
+
     enum BarTarget: Equatable {
-        case abc, backspace, category(Int)
+        case abc, search, backspace, category(Int)
     }
 
     let size: CGSize
@@ -1707,11 +1709,154 @@ struct EmojiPickerLayout: Equatable {
     func barTarget(at point: CGPoint) -> BarTarget? {
         guard point.y >= gridHeight else { return nil }
         if point.x < Self.abcWidth { return .abc }
+        if point.x < Self.abcWidth + Self.searchWidth { return .search }
         if point.x >= size.width - Self.backspaceWidth { return .backspace }
-        let tabsWidth = size.width - Self.abcWidth - Self.backspaceWidth
+        let tabsStart = Self.abcWidth + Self.searchWidth
+        let tabsWidth = size.width - tabsStart - Self.backspaceWidth
         guard !sections.isEmpty, tabsWidth > 0 else { return nil }
-        let index = Int((point.x - Self.abcWidth) / (tabsWidth / CGFloat(sections.count)))
+        let index = Int((point.x - tabsStart) / (tabsWidth / CGFloat(sections.count)))
         return .category(min(max(index, 0), sections.count - 1))
+    }
+}
+
+/// Finds emoji by name. Names come from Unicode ("FACE WITH TEARS OF JOY"),
+/// so they follow the system without a hand-kept table; a few everyday words
+/// people search by ("lol", "love", "yes") are added on top.
+enum EmojiSearch {
+    /// Extra words for emoji whose Unicode name misses how people ask for them.
+    static let aliases: [String: String] = [
+        "😂": "lol laugh haha funny", "🤣": "lol laugh rofl haha funny",
+        "😀": "happy smile grin", "😃": "happy smile", "😄": "happy smile laugh",
+        "😁": "happy grin", "😊": "happy smile blush", "🙂": "smile ok",
+        "😍": "love heart eyes crush", "🥰": "love hearts adore", "😘": "kiss love",
+        "😗": "kiss", "😉": "wink", "😎": "cool sunglasses", "🤔": "think hmm",
+        "🙄": "eyeroll whatever", "😏": "smirk", "😢": "sad cry tear",
+        "😭": "sad cry sob tears", "😡": "angry mad rage", "😠": "angry mad",
+        "😱": "scream shock scared omg", "😳": "flushed embarrassed blush",
+        "😴": "sleep tired zzz", "🥱": "tired bored yawn", "🤮": "sick vomit gross",
+        "🤢": "sick nausea gross", "🥳": "party birthday celebrate", "🤯": "mind blown wow",
+        "🥺": "please puppy eyes", "😬": "awkward grimace yikes", "🤗": "hug",
+        "🤫": "shh quiet secret", "🤐": "quiet secret zip", "😇": "angel innocent halo",
+        "😅": "phew nervous sweat", "😆": "laugh haha", "🫠": "melt", "🥲": "sad happy",
+        "💀": "dead skull lol", "💩": "poop", "🤡": "clown", "👻": "ghost boo",
+        "❤️": "love heart red", "💔": "broken heart sad", "💕": "love hearts",
+        "💖": "love heart sparkle", "💯": "hundred perfect 100", "🔥": "fire lit hot flame",
+        "✨": "sparkles magic shiny stars", "🎉": "party celebrate congrats tada",
+        "🎊": "party celebrate confetti", "🎂": "birthday cake", "🎁": "gift present birthday",
+        "👍": "thumbs up yes like ok good", "👎": "thumbs down no dislike bad",
+        "👏": "clap applause bravo", "🙏": "please thanks pray hope", "👋": "hi hello bye wave",
+        "💪": "strong muscle flex", "👌": "ok perfect", "✌️": "peace victory",
+        "🤞": "luck fingers crossed hope", "🙌": "hooray yay praise", "👀": "eyes look see",
+        "✅": "check done yes ok", "❌": "no cross wrong x", "⭐": "star",
+        "☕": "coffee tea", "🍺": "beer drink cheers", "🍻": "beers cheers drinks",
+        "🍷": "wine drink", "🐶": "dog puppy", "🐱": "cat kitty", "🌈": "rainbow pride",
+        "☀️": "sun sunny", "🌙": "moon night", "⚡": "lightning zap power",
+        "🚀": "rocket launch ship", "💡": "idea light bulb", "💰": "money cash rich",
+        "💸": "money spend cash", "🏠": "home house", "🚗": "car drive",
+        "✈️": "plane flight travel", "📱": "phone mobile", "💻": "laptop computer",
+    ]
+
+    private static let ignored: Set<String> = ["with", "of", "and", "the", "a", "sign", "symbol"]
+
+    /// Lowercase words of an emoji's name and aliases.
+    static func words(for emoji: String) -> [String] {
+        var words: [String] = []
+        for scalar in emoji.unicodeScalars {
+            guard let name = scalar.properties.name, scalar.properties.isEmoji else { continue }
+            words += name.lowercased()
+                .split(whereSeparator: { $0 == " " || $0 == "-" })
+                .map(String.init)
+                .filter { !ignored.contains($0) }
+        }
+        let bare = emoji.replacingOccurrences(of: "\u{FE0F}", with: "")
+        if let extra = aliases[emoji] ?? aliases[bare] ?? aliases[bare + "\u{FE0F}"] {
+            words += extra.split(separator: " ").map(String.init)
+        }
+        return words
+    }
+
+    private static var cache: [String: [String]] = [:]
+
+    private static func cachedWords(for emoji: String) -> [String] {
+        if let words = cache[emoji] { return words }
+        let found = words(for: emoji)
+        cache[emoji] = found
+        return found
+    }
+
+    /// Emoji from `pool` whose words start with every word of `query`.
+    /// Whole-word hits come before prefixes, short names before long ones
+    /// ("cat" finds 🐈 before 😹), and otherwise the pool's own order holds,
+    /// so the most-used emoji win a tie.
+    static func results(for query: String, in pool: [String]) -> [String] {
+        let terms = query.lowercased()
+            .split(whereSeparator: { $0 == " " || $0 == "-" })
+            .map(String.init)
+        guard !terms.isEmpty else { return [] }
+        var seen = Set<String>()
+        var scored: [(emoji: String, exact: Int, length: Int, index: Int)] = []
+        for (index, emoji) in pool.enumerated() where seen.insert(emoji).inserted {
+            let words = cachedWords(for: emoji)
+            var allExact = true
+            var matches = true
+            for term in terms {
+                if words.contains(term) { continue }
+                if words.contains(where: { $0.hasPrefix(term) }) {
+                    allExact = false
+                } else {
+                    matches = false
+                    break
+                }
+            }
+            guard matches else { continue }
+            scored.append((emoji, allExact ? 0 : 1, words.count, index))
+        }
+        scored.sort { ($0.exact, $0.length, $0.index) < ($1.exact, $1.length, $1.index) }
+        return scored.map(\.emoji)
+    }
+}
+
+/// Where everything in emoji search sits. It takes the tool column's place,
+/// so the keys stay free to type the query: a field at the top, the matches
+/// in a scrolling grid, and a Done bar at the foot.
+struct EmojiSearchLayout: Equatable {
+    static let fieldHeight: CGFloat = 36
+    static let doneHeight: CGFloat = 32
+    static let preferredCellSize: CGFloat = 40
+
+    enum Target: Equatable {
+        case field, done, emoji(String)
+    }
+
+    let size: CGSize
+    let results: [String]
+    let columns: Int
+    let cellWidth: CGFloat
+    let cellHeight: CGFloat
+
+    init(size: CGSize, results: [String]) {
+        self.size = size
+        self.results = results
+        columns = max(Int(size.width / Self.preferredCellSize), 1)
+        cellWidth = size.width / CGFloat(columns)
+        cellHeight = Self.preferredCellSize
+    }
+
+    var rowCount: Int { (results.count + columns - 1) / columns }
+
+    var gridHeight: CGFloat { max(size.height - Self.fieldHeight - Self.doneHeight, 0) }
+
+    var maxOffset: CGFloat { max(CGFloat(rowCount) * cellHeight - gridHeight, 0) }
+
+    /// What a point in panel coordinates is on.
+    func target(at point: CGPoint, offset: CGFloat) -> Target? {
+        guard point.x >= 0, point.x < size.width, point.y >= 0, point.y < size.height else { return nil }
+        if point.y < Self.fieldHeight { return .field }
+        if point.y >= size.height - Self.doneHeight { return .done }
+        let row = Int((point.y - Self.fieldHeight + offset) / cellHeight)
+        let column = min(Int(point.x / cellWidth), columns - 1)
+        let index = row * columns + column
+        return results.indices.contains(index) ? .emoji(results[index]) : nil
     }
 }
 
