@@ -998,8 +998,12 @@ class KeyboardViewController: UIInputViewController {
                 keyboardState.touchHandler?(touch, .began, began)
                 keyboardState.glitches.save(
                     String(
-                        format: "A touchdown was reported away from the finger; the finger was read from its next sample, %.0fpt across and %.0fpt down from there, %.0fms later. Touchdown at %.0f,%.0f of a window %.0fx%.0f at %.0f,%.0f on a screen %.0fx%.0f",
-                        at.x - from.x, at.y - from.y, (sample.time - down.time) * 1000, from.x, from.y,
+                        // Only the line it was pinned to: its place along the
+                        // other axis too would say which key was touched.
+                        format: "A touchdown was reported away from the finger; the finger was read from its next sample, %.0fpt across and %.0fpt down from there, %.0fms later. Touchdown on the line %@ of a window %.0fx%.0f at %.0f,%.0f on a screen %.0fx%.0f",
+                        at.x - from.x, at.y - from.y, (sample.time - down.time) * 1000,
+                        abs(at.x - from.x) >= abs(at.y - from.y)
+                            ? String(format: "%.0fpt across", from.x) : String(format: "%.0fpt down", from.y),
                         down.windowSize?.width ?? 0, down.windowSize?.height ?? 0,
                         down.windowOriginOnScreen?.x ?? 0, down.windowOriginOnScreen?.y ?? 0,
                         down.screenSize?.width ?? 0, down.screenSize?.height ?? 0
