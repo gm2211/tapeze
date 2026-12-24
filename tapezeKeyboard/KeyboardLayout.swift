@@ -1758,8 +1758,8 @@ enum EmojiSearch {
 
     private static let ignored: Set<String> = ["with", "of", "and", "the", "a", "sign", "symbol"]
 
-    /// Lowercase words of an emoji's name and aliases.
-    static func words(for emoji: String) -> [String] {
+    /// Lowercase words of an emoji's Unicode name, without its aliases.
+    static func nameWords(for emoji: String) -> [String] {
         var words: [String] = []
         for scalar in emoji.unicodeScalars {
             guard let name = scalar.properties.name, scalar.properties.isEmoji else { continue }
@@ -1768,6 +1768,12 @@ enum EmojiSearch {
                 .map(String.init)
                 .filter { !ignored.contains($0) }
         }
+        return words
+    }
+
+    /// Lowercase words of an emoji's name and aliases.
+    static func words(for emoji: String) -> [String] {
+        var words = nameWords(for: emoji)
         let bare = emoji.replacingOccurrences(of: "\u{FE0F}", with: "")
         if let extra = aliases[emoji] ?? aliases[bare] ?? aliases[bare + "\u{FE0F}"] {
             words += extra.split(separator: " ").map(String.init)
@@ -1775,13 +1781,15 @@ enum EmojiSearch {
         return words
     }
 
-    private static var cache: [String: [String]] = [:]
+    private static var cache: [String: (words: [String], nameLength: Int)] = [:]
 
-    private static func cachedWords(for emoji: String) -> [String] {
-        if let words = cache[emoji] { return words }
-        let found = words(for: emoji)
-        cache[emoji] = found
-        return found
+    /// An emoji's words, and how many of them its Unicode name has. Ranking
+    /// goes by the name alone, so aliases don't push 😂 behind 😹.
+    private static func cachedWords(for emoji: String) -> (words: [String], nameLength: Int) {
+        if let entry = cache[emoji] { return entry }
+        let entry = (words: words(for: emoji), nameLength: nameWords(for: emoji).count)
+        cache[emoji] = entry
+        return entry
     }
 
     /// Emoji from `pool` whose words start with every word of `query`.
@@ -1796,7 +1804,7 @@ enum EmojiSearch {
         var seen = Set<String>()
         var scored: [(emoji: String, exact: Int, length: Int, index: Int)] = []
         for (index, emoji) in pool.enumerated() where seen.insert(emoji).inserted {
-            let words = cachedWords(for: emoji)
+            let (words, nameLength) = cachedWords(for: emoji)
             var allExact = true
             var matches = true
             for term in terms {
@@ -1809,7 +1817,7 @@ enum EmojiSearch {
                 }
             }
             guard matches else { continue }
-            scored.append((emoji, allExact ? 0 : 1, words.count, index))
+            scored.append((emoji, allExact ? 0 : 1, nameLength, index))
         }
         scored.sort { ($0.exact, $0.length, $0.index) < ($1.exact, $1.length, $1.index) }
         return scored.map(\.emoji)
