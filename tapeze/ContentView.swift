@@ -131,16 +131,30 @@ struct ContentView: View {
 
                     KeyboardView(
                         state: previewState,
-                        onCharacter: { char in testText += char },
+                        onCharacter: { char in
+                            if previewState.editEmojiSearch(.insert(char)) { return }
+                            testText += char
+                        },
                         onBackspace: {
+                            if previewState.editEmojiSearch(.deleteBackward) { return }
                             if !testText.isEmpty { testText.removeLast() }
                         },
-                        onDeleteWord: deletePreviousPreviewWord,
+                        onDeleteWord: {
+                            if previewState.editEmojiSearch(.deleteWord) { return }
+                            deletePreviousPreviewWord()
+                        },
                         onDeleteWordPart: {
+                            if previewState.editEmojiSearch(.deleteWord) { return }
                             testText.removeLast(min(WordPart.lengthBeforeCursor(testText), testText.count))
                         },
-                        onDeleteLine: deleteCurrentPreviewLine,
-                        onEnter: { testText += "\n" },
+                        onDeleteLine: {
+                            if previewState.editEmojiSearch(.clear) { return }
+                            deleteCurrentPreviewLine()
+                        },
+                        onEnter: {
+                            if previewState.editEmojiSearch(.finish) { return }
+                            testText += "\n"
+                        },
                         onMoveCursor: { _ in },
                         onNextKeyboard: nil
                     )
