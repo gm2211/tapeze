@@ -616,6 +616,39 @@ do {
     expect("the bar: backspace on the right", "\(layout.barTarget(at: CGPoint(x: 290, y: 230)) == .backspace)", "true")
     expect("the bar: second tab", "\(layout.barTarget(at: CGPoint(x: 250, y: 230)) == .category(1))", "true")
     expect("catalog has smileys", "\(EmojiCatalog.categories.first?.emoji.contains("😂") == true)", "true")
+    expect("the bar: search beside ABC", "\(layout.barTarget(at: CGPoint(x: 70, y: 230)) == .search)", "true")
+    expect("the bar: first tab after search", "\(layout.barTarget(at: CGPoint(x: 95, y: 230)) == .category(0))", "true")
+}
+
+print("emoji search")
+do {
+    let pool = EmojiCatalog.categories.flatMap(\.emoji)
+    func first(_ query: String, _ count: Int = 1) -> String {
+        EmojiSearch.results(for: query, in: pool).prefix(count).joined()
+    }
+    expect("cat finds the cat before cat faces", first("cat"), "🐈")
+    expect("every hit for cat has cat in its name",
+           "\(EmojiSearch.results(for: "cat", in: pool).allSatisfy { EmojiSearch.words(for: $0).contains { $0.hasPrefix("cat") } })", "true")
+    expect("a prefix finds the word", "\(EmojiSearch.results(for: "pizz", in: pool).contains("🍕"))", "true")
+    expect("case does not matter", first("PIZZA"), "🍕")
+    expect("two words narrow it down", "\(EmojiSearch.results(for: "joy tears", in: pool).first ?? "-")", "😂")
+    expect("everyday words: lol", "\(EmojiSearch.results(for: "lol", in: pool).contains("😂"))", "true")
+    expect("everyday words: love finds the red heart", "\(EmojiSearch.results(for: "love", in: pool).contains("❤️"))", "true")
+    expect("thumbs up", first("thumbs up"), "👍")
+    expect("filler words are not names", "\(EmojiSearch.words(for: "😂").contains("with"))", "false")
+    expect("nothing for nonsense", "\(EmojiSearch.results(for: "qqzx", in: pool).count)", "0")
+    expect("blank query finds nothing", "\(EmojiSearch.results(for: "  ", in: pool).count)", "0")
+    expect("most-used wins a tie", EmojiSearch.results(for: "heart", in: ["💜", "💙"] + pool).prefix(2).joined(), "💜💙")
+    expect("no duplicates from recents", "\(Set(EmojiSearch.results(for: "fire", in: ["🔥"] + pool)).count == EmojiSearch.results(for: "fire", in: ["🔥"] + pool).count)", "true")
+
+    let layout = EmojiSearchLayout(size: CGSize(width: 130, height: 300), results: ["a", "b", "c", "d"])
+    expect("three 40pt cells across a 130pt column", "\(layout.columns)", "3")
+    expect("the field on top", "\(layout.target(at: CGPoint(x: 60, y: 10), offset: 0) == .field)", "true")
+    expect("Done at the foot", "\(layout.target(at: CGPoint(x: 60, y: 290), offset: 0) == .done)", "true")
+    expect("first match under the field", "\(layout.target(at: CGPoint(x: 10, y: 40), offset: 0) == .emoji("a"))", "true")
+    expect("second row", "\(layout.target(at: CGPoint(x: 10, y: 80), offset: 0) == .emoji("d"))", "true")
+    expect("past the last match", "\(layout.target(at: CGPoint(x: 60, y: 80), offset: 0) == nil)", "true")
+    expect("few matches do not scroll", "\(layout.maxOffset)", "0.0")
 }
 
 print("emoji ranking")

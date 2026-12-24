@@ -53,6 +53,7 @@ class KeyboardViewController: UIInputViewController {
                 TouchProbe.log("action", ["do": "type", "char": char])
                 #endif
                 self?.noteKeystroke()
+                if self?.keyboardState.editEmojiSearch(.insert(char)) == true { return }
                 if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
                 self?.keyboardState.glitches.typed()
@@ -66,6 +67,7 @@ class KeyboardViewController: UIInputViewController {
                 TouchProbe.log("action", ["do": "deleteChar"])
                 #endif
                 self?.noteKeystroke()
+                if self?.keyboardState.editEmojiSearch(.deleteBackward) == true { return }
                 if self?.editDictation({ $0.deleteBackward() }) == true { return }
                 self?.dictationWillType()
                 self?.keyboardState.glitches.deleted()
@@ -79,6 +81,7 @@ class KeyboardViewController: UIInputViewController {
                 TouchProbe.log("action", ["do": "deleteWord"])
                 #endif
                 self?.noteKeystroke()
+                if self?.keyboardState.editEmojiSearch(.deleteWord) == true { return }
                 if self?.editDictation({ $0.deleteWordBackward() }) == true { return }
                 self?.dictationWillType()
                 self?.keyboardState.glitches.deleted()
@@ -90,6 +93,7 @@ class KeyboardViewController: UIInputViewController {
                 TouchProbe.log("action", ["do": "deleteWordPart"])
                 #endif
                 self?.noteKeystroke()
+                if self?.keyboardState.editEmojiSearch(.deleteWord) == true { return }
                 if self?.editDictation({ $0.deleteWordPartBackward() }) == true { return }
                 self?.dictationWillType()
                 self?.keyboardState.glitches.deleted()
@@ -98,6 +102,7 @@ class KeyboardViewController: UIInputViewController {
             },
             onDeleteLine: { [weak self] in
                 self?.noteKeystroke()
+                if self?.keyboardState.editEmojiSearch(.clear) == true { return }
                 if self?.editDictation({ $0.deleteToStart() }) == true { return }
                 self?.dictationWillType()
                 self?.deleteCurrentLineBeforeCursor()
@@ -108,6 +113,7 @@ class KeyboardViewController: UIInputViewController {
                 TouchProbe.log("action", ["do": "enter"])
                 #endif
                 self?.noteKeystroke()
+                if self?.keyboardState.editEmojiSearch(.finish) == true { return }
                 // Return in the bar's editor means "done fixing": listen again.
                 if self?.dictationModel.edit != nil {
                     self?.resumeDictation()
@@ -121,6 +127,8 @@ class KeyboardViewController: UIInputViewController {
             },
             onMoveCursor: { [weak self] offset in
                 self?.noteKeystroke()
+                // The query has no cursor to move.
+                if self?.keyboardState.emojiSearchQuery != nil { return }
                 if self?.editDictation({ $0.moveCursor(by: offset) }) == true { return }
                 self?.dictationWillType()
                 self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
@@ -130,6 +138,7 @@ class KeyboardViewController: UIInputViewController {
             },
             onMoveCursorByWord: { [weak self] words in
                 self?.noteKeystroke()
+                if self?.keyboardState.emojiSearchQuery != nil { return }
                 if self?.editDictation({ $0.moveCursor(byWords: words) }) == true { return }
                 self?.dictationWillType()
                 self?.moveCursor(byWords: words)
@@ -563,6 +572,7 @@ class KeyboardViewController: UIInputViewController {
         keyboardState.reloadPersistedAppearanceSettings()
         keyboardState.reloadToolEmoji()
         keyboardState.isEmojiPickerOpen = false
+        keyboardState.emojiSearchQuery = nil
         // A new field, or the same one edited elsewhere: old steps no longer apply.
         editHistory.reset()
         keyboardState.hasFullAccess = hasFullAccess
