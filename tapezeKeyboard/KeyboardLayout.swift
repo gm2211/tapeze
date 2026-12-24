@@ -1996,6 +1996,69 @@ struct TouchFrames<Touch: Hashable, Frame> {
     }
 }
 
+/// Lines across the keyboard's window on which iOS reports touchdowns that
+/// were really somewhere past them.
+///
+/// On the iPhone Duo's inner display a finger landing beyond some line was
+/// reported on that line for its touchdown and at its true place from the
+/// next sample on: ten taps on the right half's backspace all "began" 33pt
+/// short of the rail at the tap's own height (build 133's report). The
+/// suspect is a keyboard scene iOS still sizes for the outer screen, which
+/// would pin anything past 678pt across or 466pt down, so the lower key
+/// rows as well as the rail. A touchdown on such a line can't be trusted:
+/// it is held back and the finger is read from its next sample.
+///
+/// A line is known two ways: the window reaches past its own screen (the
+/// screen's far edge is then a line), or a touchdown was seen to jump off
+/// it faster than a finger moves.
+struct PinnedTouchdowns: Equatable {
+    /// A touchdown this close to a line is on it.
+    static var tolerance: CGFloat { 0.75 }
+    /// A jump moves the finger at least this far along an axis for the
+    /// touchdown's place on that axis to count as a line.
+    static var learnedAxisShift: CGFloat { 5 }
+    static var maxLines: Int { 6 }
+
+    private(set) var xLines: [CGFloat] = []
+    private(set) var yLines: [CGFloat] = []
+
+    var isEmpty: Bool { xLines.isEmpty && yLines.isEmpty }
+
+    /// The window as it sits on its screen. Where it reaches past the
+    /// screen's far edges, those edges are lines.
+    mutating func noteWindow(origin: CGPoint, size: CGSize, screen: CGSize) {
+        guard screen.width > 1, screen.height > 1 else { return }
+        if origin.x + size.width > screen.width + 1 { Self.add(screen.width - origin.x, to: &xLines) }
+        if origin.y + size.height > screen.height + 1 { Self.add(screen.height - origin.y, to: &yLines) }
+    }
+
+    /// A touchdown at `touchdown` whose next sample was at `next`, a jump
+    /// no finger makes (see `TouchSequencer.touchdownWasMisplaced`).
+    mutating func learn(touchdown: CGPoint, next: CGPoint) {
+        if abs(next.x - touchdown.x) >= Self.learnedAxisShift { Self.add(touchdown.x, to: &xLines) }
+        if abs(next.y - touchdown.y) >= Self.learnedAxisShift { Self.add(touchdown.y, to: &yLines) }
+    }
+
+    /// Whether a touchdown here, in the window's coordinates, sits on a line.
+    func isPinned(_ point: CGPoint) -> Bool {
+        xLines.contains { abs($0 - point.x) <= Self.tolerance }
+            || yLines.contains { abs($0 - point.y) <= Self.tolerance }
+    }
+
+    mutating func reset() {
+        xLines = []
+        yLines = []
+    }
+
+    // Static: an instance method taking one of its own arrays `inout` is an
+    // overlapping access to `self`.
+    private static func add(_ value: CGFloat, to lines: inout [CGFloat]) {
+        guard value.isFinite, !lines.contains(where: { abs($0 - value) <= tolerance }) else { return }
+        lines.append(value)
+        if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
+    }
+}
+
 /// Stops a measured value that keeps flipping from re-laying out the
 /// keyboard forever.
 ///

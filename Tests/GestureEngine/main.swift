@@ -2106,5 +2106,33 @@ do {
     expect("thresholds", "\(TouchSequencer<Int>.touchdownWasMisplaced(jump: 29, after: 0.008)) \(TouchSequencer<Int>.touchdownWasMisplaced(jump: 33, after: 0.008)) \(TouchSequencer<Int>.touchdownWasMisplaced(jump: 33, after: 0.02))", "false true false")
 }
 
+print("\nLines that pin touchdowns")
+do {
+    var pins = PinnedTouchdowns()
+    expect("nothing is pinned to start with", "\(pins.isPinned(CGPoint(x: 686, y: 150)))", "false")
+    // A tap on the rail whose touchdown came in at x 686 and jumped 60pt.
+    pins.learn(touchdown: CGPoint(x: 686, y: 150), next: CGPoint(x: 746, y: 150.2))
+    expect("a jump along x makes a line across, not down", "\(pins.xLines) \(pins.yLines)", "[686.0] []")
+    expect("the next touchdown on it is pinned, at any height", "\(pins.isPinned(CGPoint(x: 686.3, y: 40)))", "true")
+    expect("one beside it is not", "\(pins.isPinned(CGPoint(x: 684, y: 150)))", "false")
+    pins.learn(touchdown: CGPoint(x: 686.2, y: 90), next: CGPoint(x: 730, y: 90))
+    expect("the same line is kept once", "\(pins.xLines.count)", "1")
+    // A lower key row past a line down the screen.
+    pins.learn(touchdown: CGPoint(x: 300, y: 129), next: CGPoint(x: 300.4, y: 210))
+    expect("a jump down makes a line down", "\(pins.yLines)", "[129.0]")
+    expect("a key on that line is pinned", "\(pins.isPinned(CGPoint(x: 120, y: 129.5)))", "true")
+    pins.reset()
+    expect("reset forgets them", "\(pins.isEmpty)", "true")
+
+    // A window that fits its screen has no lines; one that reaches past
+    // its screen's far edges has those edges.
+    pins.noteWindow(origin: CGPoint(x: 33, y: 367), size: CGSize(width: 801, height: 302), screen: CGSize(width: 951, height: 669))
+    expect("a window inside its screen adds no line", "\(pins.isEmpty)", "true")
+    pins.noteWindow(origin: CGPoint(x: 0, y: 337), size: CGSize(width: 801, height: 332), screen: CGSize(width: 678, height: 466))
+    expect("a window past a stale screen is pinned at that screen's edges", "\(pins.xLines) \(pins.yLines)", "[678.0] [129.0]")
+    for _ in 0..<3 { pins.noteWindow(origin: .zero, size: CGSize(width: 801, height: 332), screen: CGSize(width: 678, height: 466)) }
+    expect("lines never pile up", "\(pins.xLines.count) \(pins.yLines.count)", "1 1")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
