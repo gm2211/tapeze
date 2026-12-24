@@ -406,8 +406,8 @@ class KeyboardState: ObservableObject {
         }
     }
     /// Ceiling the current display puts on the keyboard, independent of the
-    /// height the user picked. Set while laptop mode on a foldable makes only
-    /// the half below the fold usable; nil everywhere else.
+    /// height the user picked. No display sets one at present: the foldable
+    /// cap that used it assumed a fold across the Duo held sideways.
     @Published var displayHeightLimit: CGFloat? = nil
     /// The input view's height as UIKit last laid it out. SwiftUI is driven
     /// from this, so its layout can never lag behind a resize.
@@ -1008,15 +1008,14 @@ class KeyboardState: ObservableObject {
         showCenterLabels.toggle()
     }
 
-    /// Steps start from the height on screen, not the saved one. On the
-    /// Duo's inner display sideways the keyboard is capped to the lower half
-    /// of the screen; with a saved height above the cap, swiping down only
+    /// Steps start from the height on screen, not the saved one. Under a
+    /// display height limit, with a saved height above it, swiping down only
     /// lowered the saved value, so nothing moved for several swipes, and
     /// swiping up could never show a change.
     func increaseHeight() {
         let current = effectiveKeyboardHeight
         if let cap = displayHeightLimit, current >= cap - 0.5 {
-            showNotice("Tallest that fits below the fold")
+            showNotice("Tallest keyboard size")
             return
         }
         guard current < maxHeight else {
