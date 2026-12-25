@@ -2189,6 +2189,24 @@ struct GlitchLog {
     /// which the app's Clear may have emptied while this keyboard was still
     /// running, plus `entry`. Writing the keyboard's own copy instead put
     /// every cleared entry back on the next save.
+    /// Which screen the keyboard thinks it is on, for each entry's header
+    /// (#149): sizes and timings of the keyboard itself, nothing about a
+    /// touch. `sceneScreen` is the window scene's screen, nil before there
+    /// is a window.
+    static func screenContext(
+        sceneScreen: CGSize?,
+        mainScreen: CGSize,
+        orientation: String,
+        heightCap: CGFloat?,
+        sinceAppeared: TimeInterval?
+    ) -> String {
+        func size(_ s: CGSize) -> String { String(format: "%.0fx%.0f", s.width, s.height) }
+        return "scene screen \(sceneScreen.map(size) ?? "unknown") main screen \(size(mainScreen))"
+            + " orientation \(orientation)"
+            + " height cap \(heightCap.map { String(format: "%.0f", $0) } ?? "none")"
+            + " shown \(sinceAppeared.map { String(format: "%.1fs", $0) } ?? "unknown") ago"
+    }
+
     static func appending(_ entry: String, to stored: [String]) -> [String] {
         Array((stored + [entry]).suffix(glitchLimit))
     }

@@ -2134,5 +2134,15 @@ do {
     expect("lines never pile up", "\(pins.xLines.count) \(pins.yLines.count)", "1 1")
 }
 
+print("\nGlitch entries say which screen the keyboard is on (#149)")
+expect("every field", GlitchLog.screenContext(
+    sceneScreen: CGSize(width: 678, height: 466), mainScreen: CGSize(width: 951, height: 669),
+    orientation: "landscape left", heightCap: 302, sinceAppeared: 4.25
+), "scene screen 678x466 main screen 951x669 orientation landscape left height cap 302 shown 4.2s ago")
+expect("no window yet, no cap", GlitchLog.screenContext(
+    sceneScreen: nil, mainScreen: CGSize(width: 402, height: 874),
+    orientation: "unknown", heightCap: nil, sinceAppeared: nil
+), "scene screen unknown main screen 402x874 orientation unknown height cap none shown unknown ago")
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
