@@ -562,6 +562,8 @@ class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isLeaving = false
+        appearedAt = ProcessInfo.processInfo.systemUptime
+        connectGlitchContext()
         pinnedTouchdowns.reset()
         heldTouchdowns.removeAll()
         freshTouchdowns.removeAll()
@@ -585,6 +587,35 @@ class KeyboardViewController: UIInputViewController {
         updateDisplayHeightLimit()
         applyKeyboardHeight(viewHeight, animated: false, force: true)
         updateInputContext()
+    }
+
+    /// When the keyboard last came on screen, for the glitch report.
+    private var appearedAt: TimeInterval?
+
+    /// Gives the glitch recorder what only the controller knows.
+    private func connectGlitchContext() {
+        keyboardState.glitches.isSecureField = { [weak self] in
+            self?.textDocumentProxy.isSecureTextEntry ?? false
+        }
+        keyboardState.glitches.screenContext = { [weak self] in
+            guard let self else { return "" }
+            let scene = self.view.window?.windowScene
+            let orientation: String
+            switch scene?.interfaceOrientation {
+            case .portrait: orientation = "portrait"
+            case .portraitUpsideDown: orientation = "upside down"
+            case .landscapeLeft: orientation = "landscape left"
+            case .landscapeRight: orientation = "landscape right"
+            default: orientation = "unknown"
+            }
+            return GlitchLog.screenContext(
+                sceneScreen: scene?.screen.bounds.size,
+                mainScreen: UIScreen.main.bounds.size,
+                orientation: orientation,
+                heightCap: self.keyboardState.displayHeightLimit,
+                sinceAppeared: self.appearedAt.map { ProcessInfo.processInfo.systemUptime - $0 }
+            )
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {

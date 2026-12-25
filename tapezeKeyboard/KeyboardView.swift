@@ -1097,6 +1097,12 @@ struct KeyboardView: View {
                 rolledOver: touchSequencer.lastNote == .committedEarlier,
                 side: isSplit ? (railOnRight != onMirror ? "inner" : "outer") : nil
             )
+            if !isSplit {
+                state.glitches.unsplitRailLanded(
+                    radius: radius,
+                    sinceKeyLift: touchSequencer.lastNote == .committedEarlier ? 0 : sinceKeyLift
+                )
+            }
         }
     }
 
@@ -1364,6 +1370,7 @@ struct KeyboardView: View {
             backspacePath = []
             backspaceScrub.reset()
             state.glitches.railLanding = nil
+            state.glitches.unsplitRailReleased()
             state.gestureTrailPoints = []
 
         case .space:
@@ -1561,6 +1568,7 @@ struct KeyboardView: View {
     }
 
     private func abandonStaleGesture() {
+        state.glitches.unsplitRailReleased()
         toolDragStart = nil
         toolWheel.pressedIndex = nil
         cancelToolHold()
