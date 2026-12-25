@@ -1070,10 +1070,17 @@ struct SplitMirrorLayout: Equatable {
     /// The shift for a touch that lands at `x`, or 0 when it is not on the mirror.
     func offset(forX x: CGFloat) -> CGFloat {
         guard x >= minX, x <= maxX else { return 0 }
+        // The whole key gap goes with the rail, as `EdgeControlColumn` has it.
         let inRailColumn = railOnRight
-            ? x >= railX - spacing / 2
-            : x <= railX + railWidth + spacing / 2
-        return inRailColumn ? railOffset : gridOffset
+            ? x > railX - spacing
+            : x < railX + railWidth + spacing
+        guard inRailColumn else { return gridOffset }
+        // With the halves' rails on opposite sides, the first half's gap is
+        // on the other side of its rail from this one, so a shifted gap
+        // touch would miss it: move it the gap's width onto the rail.
+        let inGap = railOnRight ? x < railX : x > railX + railWidth
+        guard inGap, railOffset != gridOffset else { return railOffset }
+        return railOffset + (railOnRight ? spacing : -spacing)
     }
 }
 

@@ -2134,5 +2134,104 @@ do {
     expect("lines never pile up", "\(pins.xLines.count) \(pins.yLines.count)", "1 1")
 }
 
+// MARK: The gap between the keys and the rail (#150)
+
+print("\nThe 2pt gap between the keys and the rail belongs to the rail")
+do {
+    // (screen, input view width, split). Unsplit: an iPhone upright and the
+    // Duo folded. Split: the Duo open, upright and sideways.
+    let layouts: [(String, CGFloat, SplitKeyboardMode)] = [
+        ("iPhone 402pt unsplit", 402, .off),
+        ("Duo folded 466pt unsplit", 466, .off),
+        ("Duo open 669pt split", 669, .always),
+        ("Duo open 801pt split", 801, .always),
+    ]
+    for (name, width, splitMode) in layouts {
+        for railOnRight in [true, false] {
+            let k = SplitSim(width: width, railOnRight: railOnRight, mode: splitMode)
+            expect("\(name): split", "\(k.mirror != nil)", "\(splitMode == .always)")
+            for onMirror in (k.mirror == nil ? [false] : [false, true]) {
+                let gridX = onMirror ? k.mirror!.gridX : k.primaryGridX
+                let edge = railOnRight ? gridX + k.gridWidth : gridX
+                let outward: CGFloat = railOnRight ? 1 : -1
+                let side = "\(name), rail \(railOnRight ? "right" : "left"), \(onMirror ? "second half" : "first half")"
+                var deleted: [String] = []
+                for into in [0.25, 0.5, 1.0, 1.5, 1.75, 2.0] as [CGFloat] {
+                    k.text = "ab"
+                    let p = CGPoint(x: edge + outward * into, y: k.gridHeight * 0.6)
+                    k.down(1, p)
+                    k.up(1, p)
+                    deleted.append(k.text)
+                    k.wait(1)
+                }
+                expect("\(side): taps across the gap delete", "\(deleted)", "\(Array(repeating: "a", count: 6))")
+                k.text = ""
+                let inside = CGPoint(x: edge - outward * 0.25, y: k.gridHeight / 2)
+                k.down(1, inside)
+                k.up(1, inside)
+                expect("\(side): a tap just inside the grid still types", "\(k.text.count)", "1")
+            }
+        }
+    }
+    // Split halves whose rails are on opposite sides: a touch in the second
+    // half's gap must reach the first half's rail, not the space past its
+    // other edge.
+    for railOnRight in [true, false] {
+        let layout = split(width: 801, railOnRight: !railOnRight, rightRailOnRight: railOnRight, mode: .always)!
+        let kwide = sizing(.always, width: 801)
+        let gridWidth = kwide.keyWidth * 3 + 4
+        let column = EdgeControlColumn.make(
+            railOnRight: !railOnRight, layoutOriginX: layout.primaryGridX, mainGridWidth: gridWidth,
+            spacing: 2, railWidth: kwide.railWidth, top: 0, gridBottom: 220, bottom: 280
+        )
+        let edge = railOnRight ? layout.gridX + gridWidth : layout.gridX
+        let results = ([0.25, 0.75, 1.25, 1.75] as [CGFloat]).map { into -> String in
+            let x = edge + (railOnRight ? into : -into)
+            return "\(column.control(at: CGPoint(x: x + layout.offset(forX: x), y: 100)) == .backspace)"
+        }
+        expect("801pt, opposite rails, second rail \(railOnRight ? "right" : "left"): its gap is backspace",
+               results.joined(separator: " "), "true true true true")
+    }
+}
+
+// MARK: The unsplit rail's palm guard (#135)
+
+print("\nThe unsplit rail ignores the hand, not quick presses")
+do {
+    func palm(_ radius: CGFloat, _ since: TimeInterval?) -> String {
+        "\(TouchRollover.isPalm(isSplit: false, landing: TouchLanding(zone: .edgeControl, onMirror: false, radius: radius), sinceTypingLift: since))"
+    }
+    expect("a thumb tip right after a key, the other thumb", palm(20.8, 0.02), "false")
+    expect("a firm thumb tip right after a key", palm(31.3, 0.05), "false")
+    expect("a broad contact right after a key is the hand", palm(41.7, 0.05), "true")
+    expect("the same contact a moment later is a press", palm(41.7, 0.25), "false")
+    expect("the same contact with no key before it", palm(41.7, nil), "false")
+    expect("a palm-sized contact is the hand whenever it lands", palm(52, nil), "true")
+    expect("the keys are never guarded",
+           "\(TouchRollover.isPalm(isSplit: false, landing: TouchLanding(zone: .typing, onMirror: false, radius: 60), sinceTypingLift: 0.05))", "false")
+    for (name, width) in [("iPhone 402pt", 402), ("Duo folded 466pt", 466)] as [(String, CGFloat)] {
+        for railOnRight in [true, false] {
+            let k = SplitSim(width: width, railOnRight: railOnRight, mode: .off)
+            let side = "\(name), rail \(railOnRight ? "right" : "left")"
+            // At the screen edge, where the hand comes down.
+            let edge = CGPoint(x: railOnRight ? k.primaryRailX + k.rail - 1 : k.primaryRailX + 1, y: k.gridHeight * 0.6)
+            k.tap(1, aKey, onMirror: false)
+            k.down(2, edge, radius: 20.8, after: 0.05)
+            k.up(2, edge, radius: 20.8, after: 0.08)
+            expect("\(side): a quick tap at the screen edge deletes", k.text, "")
+            k.wait(1)
+            k.tap(1, aKey, onMirror: false)
+            let typedKey = k.text
+            k.down(2, edge, radius: 41.7, after: 0.05)
+            k.up(2, edge, radius: 41.7, after: 0.08)
+            expect("\(side): the base of the thumb landing does not delete", k.text, typedKey)
+            k.down(3, edge, radius: 20.8, after: 0.5)
+            k.touch(3, .moved, edge, radius: 60)
+            k.up(3, edge, radius: 60)
+            expect("\(side): a contact spreading to palm size is dropped", k.text, typedKey)
+        }
+    }
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
