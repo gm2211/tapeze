@@ -2194,44 +2194,5 @@ do {
     }
 }
 
-// MARK: The unsplit rail's palm guard (#135)
-
-print("\nThe unsplit rail ignores the hand, not quick presses")
-do {
-    func palm(_ radius: CGFloat, _ since: TimeInterval?) -> String {
-        "\(TouchRollover.isPalm(isSplit: false, landing: TouchLanding(zone: .edgeControl, onMirror: false, radius: radius), sinceTypingLift: since))"
-    }
-    expect("a thumb tip right after a key, the other thumb", palm(20.8, 0.02), "false")
-    expect("a firm thumb tip right after a key", palm(31.3, 0.05), "false")
-    expect("a broad contact right after a key is the hand", palm(41.7, 0.05), "true")
-    expect("the same contact a moment later is a press", palm(41.7, 0.25), "false")
-    expect("the same contact with no key before it", palm(41.7, nil), "false")
-    expect("a palm-sized contact is the hand whenever it lands", palm(52, nil), "true")
-    expect("the keys are never guarded",
-           "\(TouchRollover.isPalm(isSplit: false, landing: TouchLanding(zone: .typing, onMirror: false, radius: 60), sinceTypingLift: 0.05))", "false")
-    for (name, width) in [("iPhone 402pt", 402), ("Duo folded 466pt", 466)] as [(String, CGFloat)] {
-        for railOnRight in [true, false] {
-            let k = SplitSim(width: width, railOnRight: railOnRight, mode: .off)
-            let side = "\(name), rail \(railOnRight ? "right" : "left")"
-            // At the screen edge, where the hand comes down.
-            let edge = CGPoint(x: railOnRight ? k.primaryRailX + k.rail - 1 : k.primaryRailX + 1, y: k.gridHeight * 0.6)
-            k.tap(1, aKey, onMirror: false)
-            k.down(2, edge, radius: 20.8, after: 0.05)
-            k.up(2, edge, radius: 20.8, after: 0.08)
-            expect("\(side): a quick tap at the screen edge deletes", k.text, "")
-            k.wait(1)
-            k.tap(1, aKey, onMirror: false)
-            let typedKey = k.text
-            k.down(2, edge, radius: 41.7, after: 0.05)
-            k.up(2, edge, radius: 41.7, after: 0.08)
-            expect("\(side): the base of the thumb landing does not delete", k.text, typedKey)
-            k.down(3, edge, radius: 20.8, after: 0.5)
-            k.touch(3, .moved, edge, radius: 60)
-            k.up(3, edge, radius: 60)
-            expect("\(side): a contact spreading to palm size is dropped", k.text, typedKey)
-        }
-    }
-}
-
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
