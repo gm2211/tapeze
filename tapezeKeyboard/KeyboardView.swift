@@ -1044,7 +1044,9 @@ struct KeyboardView: View {
         } else if state.glitches.isEnabled, let note = touchSequencer.lastNote, note != .committedEarlier {
             let side = isSplit && railOnRight != onMirror ? "inner" : "outer"
             state.glitches.suspect(
-                "Two contacts on one half, one on backspace or return (rail on the half's \(side) side): one was \(note.rawValue), contact radius \(Int(radius))pt",
+                isSplit
+                    ? "Two contacts on one half, one on backspace or return (rail on the half's \(side) side): one was \(note.rawValue), contact radius \(Int(radius))pt"
+                    : "A contact on or beside backspace or return was \(note.rawValue), contact radius \(Int(radius))pt",
                 kind: "two contacts"
             )
         }

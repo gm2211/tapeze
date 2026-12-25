@@ -1477,8 +1477,14 @@ enum TouchRollover {
     /// key or backspace one-thumbed takes a quarter of a second or more.
     static let palmAfterLiftWindow: TimeInterval = 0.2
 
-    /// Whether a split half's backspace or return contact is the hand
-    /// resting on the screen edge rather than a thumb pressing the key.
+    /// On one unsplit keyboard the other thumb can press backspace just
+    /// after a key is let go, so timing alone says nothing there: a contact
+    /// that soon after a key must also be this broad to be the hand. Thumb
+    /// tips read up to about 31pt; the next size iOS reports is about 42.
+    static let settlingRadius: CGFloat = 35
+
+    /// Whether a backspace or return contact is the hand resting on the
+    /// screen edge rather than a thumb pressing the key.
     ///
     /// Since build 94 each split half's rail sits about 8pt from the screen
     /// edge, right under the hand holding the phone, and since build 98 a
@@ -1487,13 +1493,16 @@ enum TouchRollover {
     /// "model", became a held backspace and deleted "l" and "e".
     /// `sinceTypingLift` is the time since a thumb on the same half lifted
     /// off a key, nil when unknown or long ago.
+    ///
+    /// The unsplit keyboard's rail is at the screen edge too, and is guarded
+    /// by size: `palmRadius` at any time, `settlingRadius` just after a key.
     static func isPalm(isSplit: Bool, landing: TouchLanding, sinceTypingLift: TimeInterval?) -> Bool {
         // The hand rests on a half's outer side; nothing but a thumb tip
         // reaches a rail on the inner side.
-        guard isSplit, landing.zone == .edgeControl, !landing.edgeOnInnerSide else { return false }
+        guard landing.zone == .edgeControl, !landing.edgeOnInnerSide else { return false }
         if landing.radius >= palmRadius { return true }
-        if let gap = sinceTypingLift, gap >= 0, gap < palmAfterLiftWindow { return true }
-        return false
+        guard let gap = sinceTypingLift, gap >= 0, gap < palmAfterLiftWindow else { return false }
+        return isSplit || landing.radius >= settlingRadius
     }
 }
 
@@ -1596,7 +1605,7 @@ struct TouchSequencer<Touch: Hashable> {
         case .began:
             var steps: [Step] = []
             let newLanding = newLanding()
-            // The hand resting on a split half's edge is never a finger: it
+            // The hand resting on the screen edge is never a finger: it
             // neither types nor interrupts the finger that is typing. Its
             // later moves and lift are ignored with it, as it never becomes
             // the primary.
@@ -1639,7 +1648,7 @@ struct TouchSequencer<Touch: Hashable> {
             guard touch == primary, isActive else { return [] }
             // A backspace or return contact that spreads to palm size as the
             // hand settles is dropped before it can delete or repeat.
-            if isSplit, landing.zone == .edgeControl, !landing.edgeOnInnerSide,
+            if landing.zone == .edgeControl, !landing.edgeOnInnerSide,
                radius >= TouchRollover.palmRadius {
                 lastNote = .abandonedAsPalm
                 reset()
