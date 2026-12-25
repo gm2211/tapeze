@@ -2169,5 +2169,65 @@ do {
     expect("spaced a minute apart", "\(log.glitches.count)", "2")
 }
 
+// MARK: The gap between the keys and the rail (#150)
+
+print("\nThe 2pt gap between the keys and the rail belongs to the rail")
+do {
+    // (screen, input view width, split). Unsplit: an iPhone upright and the
+    // Duo folded. Split: the Duo open, upright and sideways.
+    let layouts: [(String, CGFloat, SplitKeyboardMode)] = [
+        ("iPhone 402pt unsplit", 402, .off),
+        ("Duo folded 466pt unsplit", 466, .off),
+        ("Duo open 669pt split", 669, .always),
+        ("Duo open 801pt split", 801, .always),
+    ]
+    for (name, width, splitMode) in layouts {
+        for railOnRight in [true, false] {
+            let k = SplitSim(width: width, railOnRight: railOnRight, mode: splitMode)
+            expect("\(name): split", "\(k.mirror != nil)", "\(splitMode == .always)")
+            for onMirror in (k.mirror == nil ? [false] : [false, true]) {
+                let gridX = onMirror ? k.mirror!.gridX : k.primaryGridX
+                let edge = railOnRight ? gridX + k.gridWidth : gridX
+                let outward: CGFloat = railOnRight ? 1 : -1
+                let side = "\(name), rail \(railOnRight ? "right" : "left"), \(onMirror ? "second half" : "first half")"
+                var deleted: [String] = []
+                for into in [0.25, 0.5, 1.0, 1.5, 1.75, 2.0] as [CGFloat] {
+                    k.text = "ab"
+                    let p = CGPoint(x: edge + outward * into, y: k.gridHeight * 0.6)
+                    k.down(1, p)
+                    k.up(1, p)
+                    deleted.append(k.text)
+                    k.wait(1)
+                }
+                expect("\(side): taps across the gap delete", "\(deleted)", "\(Array(repeating: "a", count: 6))")
+                k.text = ""
+                let inside = CGPoint(x: edge - outward * 0.25, y: k.gridHeight / 2)
+                k.down(1, inside)
+                k.up(1, inside)
+                expect("\(side): a tap just inside the grid still types", "\(k.text.count)", "1")
+            }
+        }
+    }
+    // Split halves whose rails are on opposite sides: a touch in the second
+    // half's gap must reach the first half's rail, not the space past its
+    // other edge.
+    for railOnRight in [true, false] {
+        let layout = split(width: 801, railOnRight: !railOnRight, rightRailOnRight: railOnRight, mode: .always)!
+        let kwide = sizing(.always, width: 801)
+        let gridWidth = kwide.keyWidth * 3 + 4
+        let column = EdgeControlColumn.make(
+            railOnRight: !railOnRight, layoutOriginX: layout.primaryGridX, mainGridWidth: gridWidth,
+            spacing: 2, railWidth: kwide.railWidth, top: 0, gridBottom: 220, bottom: 280
+        )
+        let edge = railOnRight ? layout.gridX + gridWidth : layout.gridX
+        let results = ([0.25, 0.75, 1.25, 1.75] as [CGFloat]).map { into -> String in
+            let x = edge + (railOnRight ? into : -into)
+            return "\(column.control(at: CGPoint(x: x + layout.offset(forX: x), y: 100)) == .backspace)"
+        }
+        expect("801pt, opposite rails, second rail \(railOnRight ? "right" : "left"): its gap is backspace",
+               results.joined(separator: " "), "true true true true")
+    }
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
