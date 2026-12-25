@@ -2175,6 +2175,18 @@ struct GlitchLog {
     /// when that holds.
     private var suspicion: (reason: String, kind: String, until: TimeInterval)?
     private var lastSaved: [String: TimeInterval] = [:]
+    /// Whether a character was typed since the last delete.
+    private var typedSinceDelete = false
+    /// The contact now on the unsplit keyboard's rail, landed just after a
+    /// key: its radius and how long after.
+    private var unsplitRailContact: (radius: CGFloat, sinceKeyLift: TimeInterval)?
+
+    /// A rail contact deleting what was typed this soon after a key was let
+    /// go is saved: it may be the hand, not the thumb (#135).
+    static let unsplitDeleteWindow: TimeInterval = 1
+    /// Typo fixing looks the same, so these are spaced out to leave room in
+    /// the report for other kinds.
+    static let unsplitDeleteInterval: TimeInterval = 60
 
     /// The newest this many are kept; older ones drop off the front.
     static let glitchLimit = 40
@@ -2185,10 +2197,6 @@ struct GlitchLog {
         self.glitches = Array(glitches.suffix(Self.glitchLimit))
     }
 
-    /// What to store once `entry` is saved: the entries stored right now,
-    /// which the app's Clear may have emptied while this keyboard was still
-    /// running, plus `entry`. Writing the keyboard's own copy instead put
-    /// every cleared entry back on the next save.
     /// Which screen the keyboard thinks it is on, for each entry's header
     /// (#149): sizes and timings of the keyboard itself, nothing about a
     /// touch. `sceneScreen` is the window scene's screen, nil before there
@@ -2207,6 +2215,10 @@ struct GlitchLog {
             + " shown \(sinceAppeared.map { String(format: "%.1fs", $0) } ?? "unknown") ago"
     }
 
+    /// What to store once `entry` is saved: the entries stored right now,
+    /// which the app's Clear may have emptied while this keyboard was still
+    /// running, plus `entry`. Writing the keyboard's own copy instead put
+    /// every cleared entry back on the next save.
     static func appending(_ entry: String, to stored: [String]) -> [String] {
         Array((stored + [entry]).suffix(glitchLimit))
     }
@@ -2221,6 +2233,7 @@ struct GlitchLog {
     /// whether a suspected touch was saved as a glitch.
     @discardableResult
     mutating func typed(at time: TimeInterval, header: String) -> Bool {
+        typedSinceDelete = true
         guard let pending = suspicion, time <= pending.until else {
             suspicion = nil
             return false
@@ -2229,9 +2242,36 @@ struct GlitchLog {
         return save("\(pending.reason); it typed a character", kind: pending.kind, at: time, header: header)
     }
 
+    /// A finger came down on the unsplit keyboard's rail. `sinceKeyLift`
+    /// is 0 while a finger is still on a key, nil when no key came before.
+    mutating func unsplitRailLanded(radius: CGFloat, sinceKeyLift: TimeInterval?) {
+        unsplitRailContact = sinceKeyLift.flatMap {
+            $0 >= 0 && $0 < Self.unsplitDeleteWindow ? (radius, $0) : nil
+        }
+    }
+
+    /// That finger's gesture is over.
+    mutating func unsplitRailReleased() {
+        unsplitRailContact = nil
+    }
+
     /// Backspace or a word delete went through: nothing wrong was typed.
-    mutating func deleted() {
+    /// Returns whether it was saved as a rail contact deleting what had just
+    /// been typed. The entry holds the contact's size and timing only.
+    @discardableResult
+    mutating func deleted(at time: TimeInterval = 0, header: String = "") -> Bool {
         suspicion = nil
+        let contact = typedSinceDelete ? unsplitRailContact : nil
+        typedSinceDelete = false
+        unsplitRailContact = nil
+        guard let contact else { return false }
+        return save(
+            String(
+                format: "Backspace on the unsplit rail deleted a character just typed: contact radius %.0fpt, %.2fs after a key was let go",
+                contact.radius, contact.sinceKeyLift
+            ),
+            kind: "unsplit rail delete", at: time, header: header, every: Self.unsplitDeleteInterval
+        )
     }
 
     /// Saves `reason`. False when the same kind of glitch was saved less
@@ -2256,6 +2296,8 @@ struct GlitchLog {
     mutating func clear() {
         glitches.removeAll()
         suspicion = nil
+        typedSinceDelete = false
+        unsplitRailContact = nil
         lastSaved.removeAll()
     }
 }

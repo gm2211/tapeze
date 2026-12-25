@@ -2144,5 +2144,30 @@ expect("no window yet, no cap", GlitchLog.screenContext(
     orientation: "unknown", heightCap: nil, sinceAppeared: nil
 ), "scene screen unknown main screen 402x874 orientation unknown height cap none shown unknown ago")
 
+print("\nAn unsplit rail delete of what was just typed is saved (#135, #149)")
+do {
+    func run(radius: CGFloat = 41.7, since: TimeInterval? = 0.12, typed: Bool = true, released: Bool = false) -> [String] {
+        var log = GlitchLog()
+        if typed { log.typed(at: 10, header: "h") }
+        log.unsplitRailLanded(radius: radius, sinceKeyLift: since)
+        if released { log.unsplitRailReleased() }
+        log.deleted(at: 10.2, header: "h")
+        return log.glitches
+    }
+    expect("radius and time since the key, nothing else", run().joined(),
+           "Backspace on the unsplit rail deleted a character just typed: contact radius 42pt, 0.12s after a key was let go\n  h")
+    expect("long after a key: not saved", "\(run(since: 1.5).count)", "0")
+    expect("no key before: not saved", "\(run(since: nil).count)", "0")
+    expect("nothing typed to delete: not saved", "\(run(typed: false).count)", "0")
+    expect("the finger has gone: not saved", "\(run(released: true).count)", "0")
+    var log = GlitchLog()
+    for t in [10.0, 30, 80] as [TimeInterval] {
+        log.typed(at: t, header: "h")
+        log.unsplitRailLanded(radius: 20.8, sinceKeyLift: 0.3)
+        log.deleted(at: t + 0.1, header: "h")
+    }
+    expect("spaced a minute apart", "\(log.glitches.count)", "2")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

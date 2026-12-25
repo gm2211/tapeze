@@ -97,8 +97,17 @@ final class GlitchRecorder: ObservableObject {
     }
 
     func deleted() {
-        guard isEnabled else { return }
-        log.deleted()
+        guard records else { return }
+        if log.deleted(at: now, header: header) { didSave() }
+    }
+
+    func unsplitRailLanded(radius: CGFloat, sinceKeyLift: TimeInterval?) {
+        guard records else { return }
+        log.unsplitRailLanded(radius: radius, sinceKeyLift: sinceKeyLift)
+    }
+
+    func unsplitRailReleased() {
+        log.unsplitRailReleased()
     }
 
     func save(
