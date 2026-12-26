@@ -38,6 +38,13 @@ final class GlitchRecorder: ObservableObject {
     /// Size, split and strips of the keyboard as last laid out, written
     /// with each glitch.
     var layoutSummary = ""
+    /// `GlitchLog.screenContext` as of now, written with each glitch.
+    var screenContext: () -> String = { "" }
+    /// Whether the field being typed into is a secure one. iOS puts its own
+    /// keyboard up for those; should this one ever be there, it records
+    /// nothing.
+    var isSecureField: () -> Bool = { false }
+    private var records: Bool { isEnabled && !isSecureField() }
 
     init(defaults: UserDefaults = KeyboardState.settingsDefaults) {
         self.defaults = defaults
@@ -75,23 +82,32 @@ final class GlitchRecorder: ObservableObject {
 
     private var header: String {
         let stamp = ISO8601DateFormatter().string(from: Date())
-        return "\(stamp) \(layoutSummary)"
+        return "\(stamp) \(layoutSummary) \(screenContext())"
     }
 
     func suspect(_ reason: @autoclosure () -> String, kind: String) {
-        guard isEnabled else { return }
+        guard records else { return }
         log.suspect(reason(), kind: kind, at: now)
     }
 
     /// A character was typed. Which one is deliberately not a parameter.
     func typed() {
-        guard isEnabled else { return }
+        guard records else { return }
         if log.typed(at: now, header: header) { didSave() }
     }
 
     func deleted() {
-        guard isEnabled else { return }
-        log.deleted()
+        guard records else { return }
+        if log.deleted(at: now, header: header) { didSave() }
+    }
+
+    func unsplitRailLanded(radius: CGFloat, sinceKeyLift: TimeInterval?) {
+        guard records else { return }
+        log.unsplitRailLanded(radius: radius, sinceKeyLift: sinceKeyLift)
+    }
+
+    func unsplitRailReleased() {
+        log.unsplitRailReleased()
     }
 
     func save(
@@ -99,7 +115,7 @@ final class GlitchRecorder: ObservableObject {
         kind: String,
         every interval: TimeInterval = GlitchLog.repeatInterval
     ) {
-        guard isEnabled else { return }
+        guard records else { return }
         if log.save(reason(), kind: kind, at: now, header: header, every: interval) { didSave() }
     }
 

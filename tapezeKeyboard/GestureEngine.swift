@@ -1310,6 +1310,9 @@ struct EdgeControlColumn: Equatable {
     let gridBottom: CGFloat
     /// Bottom of the return key (the bottom of the keyboard).
     let bottom: CGFloat
+    /// The grid's edge on the rail's side. The key gap between it and the
+    /// rail belongs to the rail.
+    let gridEdgeX: CGFloat
 
     /// The column beside the grid at `layoutOriginX`, on its right when
     /// `railOnRight`.
@@ -1333,18 +1336,19 @@ struct EdgeControlColumn: Equatable {
             cornerMaxX: railOnRight ? railX + railWidth : layoutOriginX,
             top: top,
             gridBottom: gridBottom,
-            bottom: bottom
+            bottom: bottom,
+            gridEdgeX: railOnRight ? layoutOriginX + mainGridWidth : layoutOriginX
         )
     }
 
     /// `.backspace` on the rail, `.enter` on the return key, nil elsewhere.
     func control(at point: CGPoint) -> ActiveBridge? {
-        if point.x >= cornerMinX, point.x <= cornerMaxX,
-           point.y >= gridBottom, point.y <= bottom {
-            return .enter
-        }
-        if point.x >= railX, point.x <= railX + railWidth,
-           point.y >= top, point.y < gridBottom {
+        guard point.x >= cornerMinX, point.x <= cornerMaxX else { return nil }
+        if point.y >= gridBottom, point.y <= bottom { return .enter }
+        // As wide as return below it, but the grid's own edge stays with the
+        // keys. The gap is drawn between keys and rail but is no dead zone:
+        // no key reaches into it.
+        if point.x != gridEdgeX, point.y >= top, point.y < gridBottom {
             return .backspace
         }
         return nil
