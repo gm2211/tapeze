@@ -590,7 +590,6 @@ private struct LayoutCellReference {
     }
 }
 
-
 /// The layout editor works on one key at a time: a small map of all nine keys
 /// picks the key, and that key fills the width of the screen with nine large
 /// slots. Tap a slot and type to replace its character, drag one slot onto

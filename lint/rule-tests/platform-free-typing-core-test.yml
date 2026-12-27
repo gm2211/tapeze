@@ -1,0 +1,13 @@
+id: platform-free-typing-core
+valid:
+  - import Foundation
+  - import CoreGraphics
+  - import struct Foundation.URL
+invalid:
+  - import UIKit
+  - import SwiftUI
+  - '@testable import UIKit'
+  - |
+    import Foundation
+    import Combine
+  - import CoreGraphicsExtras

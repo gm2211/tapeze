@@ -1,0 +1,10 @@
+# For the Objective-C/C in Tests/RailRepro. See the CI job for the compile flags.
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'Tests/RailRepro/Sources/.*'

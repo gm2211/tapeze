@@ -26,8 +26,6 @@ const rounded = fs.existsSync(FONT) ? `data:font/ttf;base64,${fs.readFileSync(FO
 // Raw-capture geometry (portrait app shots): the keyboard preview and its parts.
 const KB = [48, 1864, 1224, 884];        // whole keyboard
 const GRID = [332, 1864, 704, 660];      // the nine letter keys
-const COLUMN = [48, 1864, 272, 884];     // left tool column
-const O_KEY = [548, 2068, 268, 256];     // centre key with its eight small letters
 const T_KEY = [300, 2280, 290, 270];     // bottom-left key, with the capital loop in 02
 
 // A crop of a capture, scaled by s, as an absolutely placed box.

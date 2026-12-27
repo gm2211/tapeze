@@ -1,0 +1,27 @@
+# Tool configuration only; this repo is not a Python package.
+[tool.ruff]
+target-version = "py39"
+# The lint fixtures include a file that must fail; CI checks them one by one.
+extend-exclude = ["lint/fixtures"]
+
+[tool.ruff.lint]
+# Listed explicitly so a ruff upgrade does not change what CI checks.
+select = ["E4", "E7", "E9", "F", "B", "PLE", "PLW", "TID251"]
+# rail.py is a compact test driver: several statements per line, on purpose.
+ignore = [
+    "E401",    # several imports on one line
+    "E701",    # compound statement after a colon
+    "E702",    # multiple statements joined with a semicolon
+    "E731",    # assigning a lambda
+    "E741",    # short names such as `l` for a log line
+    "PLW0108", # lambda wrapping a call, kept so the mapping entries read alike
+    "PLW2901", # loop variable reassigned
+]
+
+# Requirement "Developer tools stay offline" (openspec/specs/developer-tools).
+# lint/fixtures/python holds a file that must fail and one that must pass.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"urllib.request".msg = 'Requirement "Developer tools stay offline": tools work on local files and the simulator only.'
+"http.client".msg = 'Requirement "Developer tools stay offline": tools work on local files and the simulator only.'
+"socket".msg = 'Requirement "Developer tools stay offline": tools work on local files and the simulator only.'
+"requests".msg = 'Requirement "Developer tools stay offline": tools work on local files and the simulator only.'

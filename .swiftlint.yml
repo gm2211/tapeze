@@ -1,0 +1,25 @@
+# CI runs `swiftlint lint --strict`: every warning fails the build.
+included:
+  - tapeze
+  - tapezeKeyboard
+  - Tests
+
+excluded:
+  - build
+
+disabled_rules:
+  # Size and complexity limits: the keyboard's layout tables, gesture engine and
+  # views are large by design and break these throughout.
+  - cyclomatic_complexity
+  - file_length
+  - function_body_length
+  - function_parameter_count
+  - large_tuple
+  - line_length
+  - nesting
+  - type_body_length
+  # Style only, and the existing code consistently does otherwise.
+  - identifier_name # short geometry names (x, y, w, dx) are used everywhere
+  - implicit_optional_initialization # `var x: T? = nil` is written out on purpose
+  - multiple_closures_with_trailing_closure # normal SwiftUI `Button { } label: { }` style
+  - trailing_comma # trailing commas keep table diffs small

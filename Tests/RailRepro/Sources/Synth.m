@@ -41,7 +41,7 @@
     NSMutableArray *out = [NSMutableArray array];
     for (XCUIScreen *screen in XCUIScreen.screens) {
         id display = @"?";
-        @try { display = [screen valueForKey:@"displayID"]; } @catch (NSException *e) {}
+        @try { display = [screen valueForKey:@"displayID"] ?: @"?"; } @catch (NSException *e) {}
         [out addObject:@{@"display": display, @"about": screen.description}];
     }
     return out;

@@ -63,13 +63,19 @@ For follow-up work discovered along the way, file a new issue and reference the 
 
 ## Build & Test
 
-_Add your build and test commands here_
-
 ```bash
-# Example:
-# npm install
-# npm test
+bash scripts/test-gestures.sh            # gesture, layout, shift and undo suite
+bash scripts/test-dictation.sh           # dictation text suite
+bash Tests/Release/test-app-group-check.sh   # TestFlight app group check
+bash Tests/Tools/test-tools.sh           # developer tool smoke tests
+# Set JUNIT_XML=reports/<suite>.xml to write the reports the Specify gate reads.
+
+swiftlint lint --strict && ast-grep test --skip-snapshot-tests && ast-grep scan
+shellcheck $(git ls-files '*.sh' ':!formal')
+./formal/specify gate --base origin/main --no-cache   # after refreshing reports
 ```
+
+The full lint set (ruff, ESLint, clang-tidy) is in `.github/workflows/specify.yml`.
 
 ## Shipping to TestFlight
 

@@ -1,61 +1,387 @@
 {
   "version": 2,
-  "requirements": {},
+  "requirements": {
+    "developer-tools/Developer tools stay offline": {
+      "links": [
+        {
+          "link": "ael .ael",
+          "expect": "holds",
+          "definition": "tree:92f5a7b8e4632d72"
+        }
+      ]
+    },
+    "dictation/Dictation never deletes text it did not type": {
+      "waived": "string edit planning over the host's text context; covered by native dictation tests with refused counterexamples"
+    },
+    "dictation/Recognizer failures are said in words": {
+      "waived": "message mapping; covered by native dictation tests"
+    },
+    "edit-history/A new edit clears redo": {
+      "links": [
+        {
+          "link": "quint formal/EditHistory.qnt newEditClearsRedo invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt newEditClearsRedo invariant tlc main=KeepsRedo",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        }
+      ]
+    },
+    "edit-history/Undo and redo are inverses": {
+      "links": [
+        {
+          "link": "quint formal/EditHistory.qnt undoRestoresEarlierText invariant tlc main=DeleteJoinsBackwards",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt undoRestoresEarlierText invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt undoThenRedoKeepsText invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt undoThenRedoKeepsText invariant tlc main=ReverseOneChar",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        }
+      ]
+    },
+    "edit-history/Undo history is limited": {
+      "links": [
+        {
+          "link": "quint formal/EditHistory.qnt undoStackWithinLimit invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt undoStackWithinLimit invariant tlc main=NoTrim",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        }
+      ]
+    },
+    "edit-history/Undo steps follow words": {
+      "links": [
+        {
+          "link": "quint formal/EditHistory.qnt typedWordIsOneStep invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt typedWordIsOneStep invariant tlc main=NeverJoins",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt whitespaceEndsInsertRun invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt whitespaceEndsInsertRun invariant tlc main=InsertIgnoresSpace",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt whitespaceStartsNewDeleteRun invariant tlc main=DeleteIgnoresSpace",
+          "expect": "fails",
+          "definition": "file:3978ceb540eb73a6"
+        },
+        {
+          "link": "quint formal/EditHistory.qnt whitespaceStartsNewDeleteRun invariant tlc main=EditHistory",
+          "expect": "holds",
+          "definition": "file:3978ceb540eb73a6"
+        }
+      ]
+    },
+    "gesture-typing/A finger keeps the layout it landed in": {
+      "waived": "small table keyed by touch; covered by native regression tests including the counterexample read per sample"
+    },
+    "gesture-typing/Drifting taps stay taps": {
+      "waived": "geometric threshold over continuous touch paths; covered by the native gesture regression suite"
+    },
+    "gesture-typing/Platform-free typing core": {
+      "waived": "structural import rule enforced by the ast-grep rule platform-free-typing-core in lint/rules; the native suites compiling these files on macOS is the behavioral check"
+    },
+    "gesture-typing/Tap types the centre letter, a flick types the surrounding letter": {
+      "waived": "geometric gesture classification over continuous touch paths; covered by the native gesture regression suite"
+    },
+    "native-test-reports/Native suites write JUnit reports": {
+      "waived": "test harness plumbing; the reports it writes are what the gate reads"
+    },
+    "native-test-reports/Verification tools are pinned": {
+      "waived": "managed by Specify, which records the script's digest in formal/specify.install.json and checks it with doctor"
+    },
+    "release/Refuse to ship without the app group entitlement": {
+      "waived": "inspects signed bundles with codesign; covered by a native test on ad-hoc signed IPAs"
+    },
+    "settings-sharing/Shared settings use the app group": {
+      "waived": "persistence through UserDefaults; the suite-name rule is the ast-grep rule app-group-suite-constant in lint/rules"
+    },
+    "shift-state/Autocapitalization keeps a manual shift": {
+      "links": [
+        {
+          "link": "quint formal/ShiftState.qnt autocapKeepsManualShift invariant tlc main=AutocapOverridesManual",
+          "expect": "fails",
+          "definition": "file:e3da6d4342bd5994"
+        },
+        {
+          "link": "quint formal/ShiftState.qnt autocapKeepsManualShift invariant tlc main=ShiftState",
+          "expect": "holds",
+          "definition": "file:e3da6d4342bd5994"
+        }
+      ]
+    },
+    "shift-state/Automatic shift is a shift": {
+      "links": [
+        {
+          "link": "quint formal/ShiftState.qnt automaticImpliesShifted invariant tlc main=ShiftState",
+          "expect": "holds",
+          "definition": "file:e3da6d4342bd5994"
+        },
+        {
+          "link": "quint formal/ShiftState.qnt automaticImpliesShifted invariant tlc main=ToggleKeepsAutomatic",
+          "expect": "fails",
+          "definition": "file:e3da6d4342bd5994"
+        }
+      ]
+    },
+    "shift-state/Automatic shift is dismissed by one tap": {
+      "links": [
+        {
+          "link": "quint formal/ShiftState.qnt automaticShiftDismissesOnTap invariant tlc main=NoAutomaticBranch",
+          "expect": "fails",
+          "definition": "file:e3da6d4342bd5994"
+        },
+        {
+          "link": "quint formal/ShiftState.qnt automaticShiftDismissesOnTap invariant tlc main=ShiftState",
+          "expect": "holds",
+          "definition": "file:e3da6d4342bd5994"
+        }
+      ]
+    },
+    "shift-state/Caps lock implies shift": {
+      "links": [
+        {
+          "link": "quint formal/ShiftState.qnt capsImpliesShifted invariant tlc main=ShiftState",
+          "expect": "holds",
+          "definition": "file:e3da6d4342bd5994"
+        },
+        {
+          "link": "quint formal/ShiftState.qnt capsImpliesShifted invariant tlc main=TypingDropsShiftUnderCaps",
+          "expect": "fails",
+          "definition": "file:e3da6d4342bd5994"
+        }
+      ]
+    },
+    "shift-state/Typing keeps caps lock": {
+      "links": [
+        {
+          "link": "quint formal/ShiftState.qnt typingKeepsCapsLock invariant tlc main=ShiftState",
+          "expect": "holds",
+          "definition": "file:e3da6d4342bd5994"
+        },
+        {
+          "link": "quint formal/ShiftState.qnt typingKeepsCapsLock invariant tlc main=TypingClearsCaps",
+          "expect": "fails",
+          "definition": "file:e3da6d4342bd5994"
+        }
+      ]
+    },
+    "split-keyboard/Split only where it fits": {
+      "waived": "layout arithmetic over screen widths; covered by native layout tests"
+    },
+    "split-keyboard/Touches belong to the half they land on": {
+      "waived": "geometric hit testing; covered by native layout tests"
+    }
+  },
   "review": {
-    "cursor-movement/Holding the space bar still opens a joystick": {
-      "intent": "67a4bf8082a5fc8a",
+    "developer-tools/Developer tools stay offline": {
+      "intent": "b6502a2fa315f7f5",
       "tests": [
-        "a far lean repeats faster",
-        "a still hold opens the joystick with no sample",
-        "and moves no lines",
-        "leaning down moves one line down",
-        "leaning up moves one line up at once",
-        "opening it moves nothing, so lifting still types a space",
+        "compose-store-screenshots.sh parses",
+        "export-readme-demo.sh parses",
+        "make-hosts.sh parses",
+        "rail.py prints its usage without a simulator",
         "report: reports/dictation.xml",
         "report: reports/gestures.xml",
         "report: reports/release.xml",
         "report: reports/tools.xml",
-        "side to side inside the band scrubs characters"
+        "store-shots make.js parses"
       ],
       "bindings": [
-        "Implementation tapezeKeyboard/GestureEngine.swift",
-        "Implementation tapezeKeyboard/KeyboardView.swift",
-        "Test-source Tests/GestureEngine/main.swift"
+        "Implementation Tests/RailRepro/Host/HostApp.swift",
+        "Implementation Tests/RailRepro/LegacyHost/main.swift",
+        "Implementation Tests/RailRepro/Sources/Driver.swift",
+        "Implementation Tests/RailRepro/Sources/Synth.h",
+        "Implementation Tests/RailRepro/Sources/Synth.m",
+        "Implementation Tests/RailRepro/make-hosts.sh",
+        "Implementation Tests/RailRepro/rail.py",
+        "Implementation eslint.config.mjs",
+        "Implementation scripts/compose-store-screenshots.sh",
+        "Implementation scripts/demo/readme-harness.patch",
+        "Implementation scripts/demo/store-shot-harness-v3.patch",
+        "Implementation scripts/demo/store-shot-harness.patch",
+        "Implementation scripts/export-readme-demo.sh",
+        "Implementation scripts/store-shots/make.js",
+        "Implementation tapezeKeyboard/TouchProbe.swift",
+        "Test-source Tests/Tools/test-tools.sh"
       ],
       "bounds": [],
       "models": []
     },
-    "cursor-movement/Moving a line keeps the column": {
-      "intent": "49cf3718200934cd",
+    "dictation/Dictation never deletes text it did not type": {
+      "intent": "b42fa2e118fb2fc6",
       "tests": [
-        "an emoji counts twice in the offset",
-        "down keeps the column",
-        "down on the last line goes to its end",
-        "down onto a shorter line goes to its end",
+        "mismatch leaves the field untouched",
+        "mismatch refuses to delete",
+        "moved cursor leaves the field untouched",
+        "moved cursor refuses to delete",
         "report: reports/dictation.xml",
         "report: reports/gestures.xml",
         "report: reports/release.xml",
         "report: reports/tools.xml",
-        "up keeps the column",
-        "up on the first line goes to its start",
-        "up onto a shorter line goes to its end"
+        "revisions replace only dictated text"
       ],
       "bindings": [
-        "Implementation tapezeKeyboard/GestureEngine.swift",
+        "Implementation tapeze/DictationView.swift",
+        "Implementation tapezeKeyboard/DictationBridge.swift",
+        "Implementation tapezeKeyboard/DictationOverlayView.swift",
+        "Implementation tapezeKeyboard/DictationText.swift",
+        "Implementation tapezeKeyboard/InKeyboardDictation.swift",
+        "Test-source Tests/Dictation/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "dictation/Recognizer failures are said in words": {
+      "intent": "3c10f2b207deb6aa",
+      "tests": [
+        "error 201 says dictation is off",
+        "no raw error code in the bar",
+        "no speech says it heard nothing",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/DictationText.swift",
+        "Test-source Tests/Dictation/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "edit-history/A new edit clears redo": {
+      "intent": "0bec487e76b92da4",
+      "tests": [
+        "new typing clears redo",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
+      ]
+    },
+    "edit-history/Undo and redo are inverses": {
+      "intent": "53d8b4b08861aa44",
+      "tests": [
+        "and offers it to redo",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "undo takes the last step"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
+      ]
+    },
+    "edit-history/Undo history is limited": {
+      "intent": "73286fd0790a5c6a",
+      "tests": [
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "the oldest steps are dropped first",
+        "undo history keeps only the last 50 steps"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
+      ]
+    },
+    "edit-history/Undo steps follow words": {
+      "intent": "964f99926cb3e996",
+      "tests": [
+        "a paste is its own step",
+        "a word and its space are one step",
+        "backspace runs group by word",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
+      ]
+    },
+    "gesture-typing/A finger keeps the layout it landed in": {
+      "intent": "6040714486a2b6af",
+      "tests": [
+        "a lift with no landing is not taken up",
+        "fingers that never lifted are dropped",
+        "read where it landed, a flapping reading still types s",
+        "read where it landed, the tap types s",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
         "Implementation tapezeKeyboard/KeyboardViewController.swift",
         "Test-source Tests/GestureEngine/main.swift"
       ],
       "bounds": [],
       "models": []
     },
-    "cursor-movement/The keyboard selects what the cursor moved over": {
-      "intent": "8348f63d59c5f536",
+    "gesture-typing/Drifting taps stay taps": {
+      "intent": "5bee9d3ac19ac3f9",
       "tests": [
-        "a fresh selection is empty",
-        "a selection past the text iOS handed over is unknown",
-        "moving left selects what is after the cursor",
-        "removing it deletes two characters",
-        "removing it steps past it and deletes back",
+        "e tap near left edge drifting 17pt into t types e",
+        "o tap near right edge drifting 17pt into r types o",
+        "o tap near top edge drifting 17pt into n types o",
         "report: reports/dictation.xml",
         "report: reports/gestures.xml",
         "report: reports/release.xml",
@@ -63,29 +389,46 @@
       ],
       "bindings": [
         "Implementation tapezeKeyboard/GestureEngine.swift",
-        "Implementation tapezeKeyboard/KeyboardState.swift",
-        "Implementation tapezeKeyboard/KeyboardViewController.swift",
         "Test-source Tests/GestureEngine/main.swift"
       ],
       "bounds": [],
       "models": []
     },
-    "launch-diary/A launch that never drew is reported by the next one": {
-      "intent": "c60b2b670452bf6e",
+    "gesture-typing/Platform-free typing core": {
+      "intent": "68fe881eda1be492",
       "tests": [
-        "a first draw 2.5s after loading is reported as slow",
-        "a keyboard put away before drawing is not reported",
-        "a launch killed before its keys drew is reported by the next process",
-        "a launch that drew its keys is not reported",
+        "mismatch refuses to delete",
+        "plain tap types i",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/DictationText.swift",
+        "Implementation tapezeKeyboard/GestureEngine.swift",
+        "Implementation tapezeKeyboard/KeyboardLayout.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "gesture-typing/Tap types the centre letter, a flick types the surrounding letter": {
+      "intent": "830ec802e31d2b9d",
+      "tests": [
+        "o swipe right into r types b",
+        "o swipe up-left types q",
+        "plain tap types i",
         "report: reports/dictation.xml",
         "report: reports/gestures.xml",
         "report: reports/release.xml",
         "report: reports/tools.xml",
-        "the same process never reports itself"
+        "short o flick right (0.65 half-sides) types b"
       ],
       "bindings": [
+        "Implementation tapezeKeyboard/GestureEngine.swift",
+        "Implementation tapezeKeyboard/KeyView.swift",
         "Implementation tapezeKeyboard/KeyboardLayout.swift",
-        "Implementation tapezeKeyboard/KeyboardViewController.swift",
+        "Implementation tapezeKeyboard/KeyboardView.swift",
         "Test-source Tests/GestureEngine/main.swift"
       ],
       "bounds": [],
@@ -116,8 +459,24 @@
       "bounds": [],
       "models": []
     },
+    "native-test-reports/Verification tools are pinned": {
+      "intent": "b472dd7e638892c7",
+      "tests": [
+        "install-tools.sh parses",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation formal/install-tools.sh",
+        "Implementation openspec/config.yaml"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "release/Refuse to ship without the app group entitlement": {
-      "intent": "31a604c77f90d8d6",
+      "intent": "8a7c33754e093c6e",
       "tests": [
         "an IPA whose app and keyboard carry the app group ships",
         "an IPA whose app lacks the app group is refused",
@@ -137,6 +496,168 @@
         "Implementation scripts/testflight-status.sh",
         "Implementation scripts/upload-testflight.sh",
         "Test-source Tests/Release/test-app-group-check.sh"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "settings-sharing/Shared settings use the app group": {
+      "intent": "7145f11cd62edb61",
+      "tests": [
+        "a saved layout is written to the app-group store",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "restoring the default layout clears the app-group store",
+        "the keyboard reads the saved layout back from the app-group store"
+      ],
+      "bindings": [
+        "Implementation tapeze/ContentView.swift",
+        "Implementation tapeze/Info.plist",
+        "Implementation tapeze/PrivacyInfo.xcprivacy",
+        "Implementation tapeze/tapeze.entitlements",
+        "Implementation tapeze/tapezeApp.swift",
+        "Implementation tapezeKeyboard/Info.plist",
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Implementation tapezeKeyboard/PrivacyInfo.xcprivacy",
+        "Implementation tapezeKeyboard/tapezeKeyboard.entitlements",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "shift-state/Autocapitalization keeps a manual shift": {
+      "intent": "ba1611e9505c43fa",
+      "tests": [
+        "autocapitalization keeps a manual shift",
+        "autocapitalization keeps caps lock",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
+      ]
+    },
+    "shift-state/Automatic shift is a shift": {
+      "intent": "53afff2a74eeaa41",
+      "tests": [
+        "an automatic shift is a shift without caps lock",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
+      ]
+    },
+    "shift-state/Automatic shift is dismissed by one tap": {
+      "intent": "fc55fd917a7124b4",
+      "tests": [
+        "one tap dismisses an automatic shift instead of locking caps",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
+      ]
+    },
+    "shift-state/Caps lock implies shift": {
+      "intent": "ec04a3801dcb16d9",
+      "tests": [
+        "caps lock is always shifted",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "two taps from off lock caps"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
+      ]
+    },
+    "shift-state/Typing keeps caps lock": {
+      "intent": "76b07e7a9403dd9a",
+      "tests": [
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "typing ends a one-shot shift",
+        "typing keeps caps lock"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": [
+        "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
+      ]
+    },
+    "split-keyboard/Split only where it fits": {
+      "intent": "51b0c05b97283957",
+      "tests": [
+        "Always narrows keys to fit two halves",
+        "iPhone portrait (393pt) stays single",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "setting off keeps one keyboard"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "split-keyboard/Touches belong to the half they land on": {
+      "intent": "d3ab9fbd3d852dc4",
+      "tests": [
+        "a finger on the left half",
+        "a finger on the right half belongs to the right half",
+        "a finger outside the halves",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Test-source Tests/GestureEngine/main.swift"
       ],
       "bounds": [],
       "models": []

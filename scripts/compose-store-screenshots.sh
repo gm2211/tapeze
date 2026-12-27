@@ -96,4 +96,5 @@ for size in "${SIZES[@]}"; do
     rm -rf "$tmp"
   done
 done
+# shellcheck disable=SC2012 # our own file names; only the count is used
 echo "Wrote $(ls "$ROOT_DIR"/AppStore/Screenshots/iphone-*/*.png | wc -l | tr -d ' ') screenshots."

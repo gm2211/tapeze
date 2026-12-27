@@ -1,0 +1,1001 @@
+{
+  "base": "eeeb705e158e3f0ee6dc76e676ed713ed3d4730f",
+  "digest": "9ad5a91682f178c9e8e0a8670d01fa4665522b339f2cfeb5e55c812946583481",
+  "rows": [
+    {
+      "path": "Tests/Dictation/main.swift",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "Tests/GestureEngine/main.swift",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "Tests/RailRepro/Sources/Synth.m",
+      "requirement": "developer-tools/Developer tools stay offline",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "compose-store-screenshots.sh parses",
+        "export-readme-demo.sh parses",
+        "make-hosts.sh parses",
+        "rail.py prints its usage without a simulator",
+        "store-shots make.js parses"
+      ],
+      "decision": "new",
+      "reason": "The AEL negative control rejects a network import in rail.py; the smoke test shows each tool loads without a simulator or network.",
+      "test": "rail.py prints its usage without a simulator",
+      "staticRule": {
+        "rule": "pyproject.toml",
+        "reason": "Ruff banned-api TID251 rejects network imports in Python tools; eslint.config.mjs no-restricted-syntax does the same for JavaScript, with fixtures in lint/fixtures."
+      }
+    },
+    {
+      "path": "Tests/Release/test-app-group-check.sh",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "Tests/Support/JUnit.swift",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "Tests/Tools/test-tools.sh",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "eslint.config.mjs",
+      "requirement": "developer-tools/Developer tools stay offline",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "compose-store-screenshots.sh parses",
+        "export-readme-demo.sh parses",
+        "make-hosts.sh parses",
+        "rail.py prints its usage without a simulator",
+        "store-shots make.js parses"
+      ],
+      "decision": "new",
+      "reason": "The AEL negative control rejects a network import in rail.py; the smoke test shows each tool loads without a simulator or network.",
+      "test": "rail.py prints its usage without a simulator",
+      "staticRule": {
+        "rule": "pyproject.toml",
+        "reason": "Ruff banned-api TID251 rejects network imports in Python tools; eslint.config.mjs no-restricted-syntax does the same for JavaScript, with fixtures in lint/fixtures."
+      }
+    },
+    {
+      "path": "formal/EditHistory.qnt",
+      "requirement": "edit-history/A new edit clears redo",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "new typing clears redo"
+      ],
+      "decision": "new",
+      "reason": "Typing after an undo leaves nothing to redo; the Quint mutant that keeps redo fails the same property.",
+      "test": "new typing clears redo",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Depends on stack state over a sequence of edits; modelled and tested instead."
+      }
+    },
+    {
+      "path": "formal/EditHistory.qnt",
+      "requirement": "edit-history/Undo and redo are inverses",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "and offers it to redo",
+        "undo takes the last step"
+      ],
+      "decision": "new",
+      "reason": "Undo takes the last step and offers it to redo; the Quint model checks undo then redo restores the text over every reachable state.",
+      "test": "undo takes the last step",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A property of edit sequences, not of syntax; modelled and tested instead."
+      }
+    },
+    {
+      "path": "formal/EditHistory.qnt",
+      "requirement": "edit-history/Undo history is limited",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "the oldest steps are dropped first",
+        "undo history keeps only the last 50 steps"
+      ],
+      "decision": "new",
+      "reason": "Recording 55 steps keeps the last 50 and drops the oldest first.",
+      "test": "undo history keeps only the last 50 steps",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A bound on runtime stack size; tested and modelled instead."
+      }
+    },
+    {
+      "path": "formal/EditHistory.qnt",
+      "requirement": "edit-history/Undo steps follow words",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a paste is its own step",
+        "a word and its space are one step",
+        "backspace runs group by word"
+      ],
+      "decision": "new",
+      "reason": "A word and its space are one step and backspace runs group by word, matching the Quint grouping properties.",
+      "test": "backspace runs group by word",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Grouping depends on the characters typed; tested and modelled instead."
+      }
+    },
+    {
+      "path": "formal/ShiftState.qnt",
+      "requirement": "shift-state/Autocapitalization keeps a manual shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "autocapitalization keeps a manual shift",
+        "autocapitalization keeps caps lock"
+      ],
+      "decision": "new",
+      "reason": "ShiftLogic now holds the shift rules KeyboardState applies (behavior preserved); autocapitalization leaves a manual shift unchanged either way.",
+      "test": "autocapitalization keeps a manual shift",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "formal/ShiftState.qnt",
+      "requirement": "shift-state/Automatic shift is a shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an automatic shift is a shift without caps lock"
+      ],
+      "decision": "new",
+      "reason": "Over every sequence of up to five shift, type and autocap steps, an automatic shift is shifted without caps lock.",
+      "test": "an automatic shift is a shift without caps lock",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "formal/ShiftState.qnt",
+      "requirement": "shift-state/Automatic shift is dismissed by one tap",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "one tap dismisses an automatic shift instead of locking caps"
+      ],
+      "decision": "new",
+      "reason": "An autocapitalized shift followed by one tap returns to off instead of caps lock; removing that branch fails this test and the Quint control.",
+      "test": "one tap dismisses an automatic shift instead of locking caps",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "formal/ShiftState.qnt",
+      "requirement": "shift-state/Caps lock implies shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "caps lock is always shifted",
+        "two taps from off lock caps"
+      ],
+      "decision": "new",
+      "reason": "No reachable state has caps lock without shift; the extraction keeps the write order so observers never see one.",
+      "test": "caps lock is always shifted",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine invariant; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "formal/ShiftState.qnt",
+      "requirement": "shift-state/Typing keeps caps lock",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "typing ends a one-shot shift",
+        "typing keeps caps lock"
+      ],
+      "decision": "new",
+      "reason": "Typing under caps lock keeps caps lock and shift.",
+      "test": "typing keeps caps lock",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "formal/install-tools.sh",
+      "requirement": "native-test-reports/Verification tools are pinned",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "install-tools.sh parses"
+      ],
+      "decision": "new",
+      "reason": "The managed installer parses and its digest is checked by doctor; the smoke test parses it.",
+      "test": "install-tools.sh parses",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Managed by Specify; doctor checks its digest."
+      }
+    },
+    {
+      "path": "openspec/config.yaml",
+      "requirement": "native-test-reports/Verification tools are pinned",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "install-tools.sh parses"
+      ],
+      "decision": "new",
+      "reason": "The managed installer parses and its digest is checked by doctor; the smoke test parses it.",
+      "test": "install-tools.sh parses",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Managed by Specify; doctor checks its digest."
+      }
+    },
+    {
+      "path": "scripts/app-group-check.sh",
+      "requirement": "release/Refuse to ship without the app group entitlement",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA whose app and keyboard carry the app group ships",
+        "an IPA whose app lacks the app group is refused",
+        "an IPA whose keyboard lacks the app group is refused",
+        "an IPA with no app bundles is refused",
+        "an unsigned-entitlement IPA (build 47) is refused"
+      ],
+      "decision": "new",
+      "reason": "The check moved to scripts/app-group-check.sh unchanged except that an IPA with no bundles is now refused; ad-hoc signed IPAs with and without the entitlement are accepted and refused.",
+      "test": "an IPA whose keyboard lacks the app group is refused",
+      "staticRule": {
+        "rule": "lint/rules/release-keeps-code-signing.yml",
+        "reason": "ast-grep rejects CODE_SIGNING_ALLOWED=NO in release scripts, the cause of build 47."
+      }
+    },
+    {
+      "path": "scripts/compose-store-screenshots.sh",
+      "requirement": "developer-tools/Developer tools stay offline",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "compose-store-screenshots.sh parses",
+        "export-readme-demo.sh parses",
+        "make-hosts.sh parses",
+        "rail.py prints its usage without a simulator",
+        "store-shots make.js parses"
+      ],
+      "decision": "new",
+      "reason": "The AEL negative control rejects a network import in rail.py; the smoke test shows each tool loads without a simulator or network.",
+      "test": "rail.py prints its usage without a simulator",
+      "staticRule": {
+        "rule": "pyproject.toml",
+        "reason": "Ruff banned-api TID251 rejects network imports in Python tools; eslint.config.mjs no-restricted-syntax does the same for JavaScript, with fixtures in lint/fixtures."
+      }
+    },
+    {
+      "path": "scripts/store-shots/make.js",
+      "requirement": "developer-tools/Developer tools stay offline",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "compose-store-screenshots.sh parses",
+        "export-readme-demo.sh parses",
+        "make-hosts.sh parses",
+        "rail.py prints its usage without a simulator",
+        "store-shots make.js parses"
+      ],
+      "decision": "new",
+      "reason": "The AEL negative control rejects a network import in rail.py; the smoke test shows each tool loads without a simulator or network.",
+      "test": "rail.py prints its usage without a simulator",
+      "staticRule": {
+        "rule": "pyproject.toml",
+        "reason": "Ruff banned-api TID251 rejects network imports in Python tools; eslint.config.mjs no-restricted-syntax does the same for JavaScript, with fixtures in lint/fixtures."
+      }
+    },
+    {
+      "path": "scripts/test-dictation.sh",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "scripts/test-gestures.sh",
+      "requirement": "native-test-reports/Native suites write JUnit reports",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA with no app bundles is refused",
+        "make-hosts.sh parses",
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "Each suite records every check and writes one JUnit testcase per check; the gate reading this test's passing result from the report shows the report was written.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Report plumbing has no structural property a linter can check; the gate reading the reports is the check."
+      }
+    },
+    {
+      "path": "scripts/upload-testflight.sh",
+      "requirement": "release/Refuse to ship without the app group entitlement",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an IPA whose app and keyboard carry the app group ships",
+        "an IPA whose app lacks the app group is refused",
+        "an IPA whose keyboard lacks the app group is refused",
+        "an IPA with no app bundles is refused",
+        "an unsigned-entitlement IPA (build 47) is refused"
+      ],
+      "decision": "new",
+      "reason": "The check moved to scripts/app-group-check.sh unchanged except that an IPA with no bundles is now refused; ad-hoc signed IPAs with and without the entitlement are accepted and refused.",
+      "test": "an IPA whose keyboard lacks the app group is refused",
+      "staticRule": {
+        "rule": "lint/rules/release-keeps-code-signing.yml",
+        "reason": "ast-grep rejects CODE_SIGNING_ALLOWED=NO in release scripts, the cause of build 47."
+      }
+    },
+    {
+      "path": "tapeze/ContentView.swift",
+      "requirement": "settings-sharing/Shared settings use the app group",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a saved layout is written to the app-group store",
+        "restoring the default layout clears the app-group store",
+        "the keyboard reads the saved layout back from the app-group store"
+      ],
+      "decision": "new",
+      "reason": "A custom layout saved by the app is read back by the keyboard from the app group suite and cleared on restore.",
+      "test": "the keyboard reads the saved layout back from the app-group store",
+      "staticRule": {
+        "rule": "lint/rules/app-group-suite-constant.yml",
+        "reason": "ast-grep rejects UserDefaults(suiteName:) with a string literal."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyView.swift",
+      "requirement": "gesture-typing/Tap types the centre letter, a flick types the surrounding letter",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "o swipe right into r types b",
+        "o swipe up-left types q",
+        "plain tap types i",
+        "short o flick right (0.65 half-sides) types b"
+      ],
+      "decision": "new",
+      "reason": "A plain tap on i types i; flicks type the surrounding letters.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Geometric classification of touch paths; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "edit-history/A new edit clears redo",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "new typing clears redo"
+      ],
+      "decision": "new",
+      "reason": "Typing after an undo leaves nothing to redo; the Quint mutant that keeps redo fails the same property.",
+      "test": "new typing clears redo",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Depends on stack state over a sequence of edits; modelled and tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "edit-history/Undo and redo are inverses",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "and offers it to redo",
+        "undo takes the last step"
+      ],
+      "decision": "new",
+      "reason": "Undo takes the last step and offers it to redo; the Quint model checks undo then redo restores the text over every reachable state.",
+      "test": "undo takes the last step",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A property of edit sequences, not of syntax; modelled and tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "edit-history/Undo history is limited",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "the oldest steps are dropped first",
+        "undo history keeps only the last 50 steps"
+      ],
+      "decision": "new",
+      "reason": "Recording 55 steps keeps the last 50 and drops the oldest first.",
+      "test": "undo history keeps only the last 50 steps",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A bound on runtime stack size; tested and modelled instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "edit-history/Undo steps follow words",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a paste is its own step",
+        "a word and its space are one step",
+        "backspace runs group by word"
+      ],
+      "decision": "new",
+      "reason": "A word and its space are one step and backspace runs group by word, matching the Quint grouping properties.",
+      "test": "backspace runs group by word",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Grouping depends on the characters typed; tested and modelled instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "gesture-typing/A finger keeps the layout it landed in",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a lift with no landing is not taken up",
+        "fingers that never lifted are dropped",
+        "read where it landed, a flapping reading still types s",
+        "read where it landed, the tap types s"
+      ],
+      "decision": "new",
+      "reason": "A tap read in the layout it landed in types s where reading per sample typed > or S.",
+      "test": "read where it landed, the tap types s",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Depends on touch timing and layout state; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "gesture-typing/Platform-free typing core",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "mismatch refuses to delete",
+        "plain tap types i"
+      ],
+      "decision": "new",
+      "reason": "The typing core compiles and runs on macOS in the native suite, which it could not with UIKit imports.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "lint/rules/platform-free-typing-core.yml",
+        "reason": "ast-grep rejects imports other than Foundation and CoreGraphics in the three core files."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "gesture-typing/Tap types the centre letter, a flick types the surrounding letter",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "o swipe right into r types b",
+        "o swipe up-left types q",
+        "plain tap types i",
+        "short o flick right (0.65 half-sides) types b"
+      ],
+      "decision": "new",
+      "reason": "A plain tap on i types i; flicks type the surrounding letters.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Geometric classification of touch paths; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "settings-sharing/Shared settings use the app group",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a saved layout is written to the app-group store",
+        "restoring the default layout clears the app-group store",
+        "the keyboard reads the saved layout back from the app-group store"
+      ],
+      "decision": "new",
+      "reason": "A custom layout saved by the app is read back by the keyboard from the app group suite and cleared on restore.",
+      "test": "the keyboard reads the saved layout back from the app-group store",
+      "staticRule": {
+        "rule": "lint/rules/app-group-suite-constant.yml",
+        "reason": "ast-grep rejects UserDefaults(suiteName:) with a string literal."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "shift-state/Autocapitalization keeps a manual shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "autocapitalization keeps a manual shift",
+        "autocapitalization keeps caps lock"
+      ],
+      "decision": "new",
+      "reason": "ShiftLogic now holds the shift rules KeyboardState applies (behavior preserved); autocapitalization leaves a manual shift unchanged either way.",
+      "test": "autocapitalization keeps a manual shift",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "shift-state/Automatic shift is a shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an automatic shift is a shift without caps lock"
+      ],
+      "decision": "new",
+      "reason": "Over every sequence of up to five shift, type and autocap steps, an automatic shift is shifted without caps lock.",
+      "test": "an automatic shift is a shift without caps lock",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "shift-state/Automatic shift is dismissed by one tap",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "one tap dismisses an automatic shift instead of locking caps"
+      ],
+      "decision": "new",
+      "reason": "An autocapitalized shift followed by one tap returns to off instead of caps lock; removing that branch fails this test and the Quint control.",
+      "test": "one tap dismisses an automatic shift instead of locking caps",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "shift-state/Caps lock implies shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "caps lock is always shifted",
+        "two taps from off lock caps"
+      ],
+      "decision": "new",
+      "reason": "No reachable state has caps lock without shift; the extraction keeps the write order so observers never see one.",
+      "test": "caps lock is always shifted",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine invariant; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "shift-state/Typing keeps caps lock",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "typing ends a one-shot shift",
+        "typing keeps caps lock"
+      ],
+      "decision": "new",
+      "reason": "Typing under caps lock keeps caps lock and shift.",
+      "test": "typing keeps caps lock",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "split-keyboard/Split only where it fits",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "Always narrows keys to fit two halves",
+        "iPhone portrait (393pt) stays single",
+        "setting off keeps one keyboard"
+      ],
+      "decision": "new",
+      "reason": "Portrait iPhone and the off setting stay single; Always narrows keys.",
+      "test": "iPhone portrait (393pt) stays single",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Layout arithmetic over screen widths; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "split-keyboard/Touches belong to the half they land on",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a finger on the left half",
+        "a finger on the right half belongs to the right half",
+        "a finger outside the halves"
+      ],
+      "decision": "new",
+      "reason": "A touch is assigned to the half under it and outside both to none.",
+      "test": "a finger outside the halves",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Geometric hit testing; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "settings-sharing/Shared settings use the app group",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a saved layout is written to the app-group store",
+        "restoring the default layout clears the app-group store",
+        "the keyboard reads the saved layout back from the app-group store"
+      ],
+      "decision": "new",
+      "reason": "A custom layout saved by the app is read back by the keyboard from the app group suite and cleared on restore.",
+      "test": "the keyboard reads the saved layout back from the app-group store",
+      "staticRule": {
+        "rule": "lint/rules/app-group-suite-constant.yml",
+        "reason": "ast-grep rejects UserDefaults(suiteName:) with a string literal."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "shift-state/Autocapitalization keeps a manual shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "autocapitalization keeps a manual shift",
+        "autocapitalization keeps caps lock"
+      ],
+      "decision": "new",
+      "reason": "ShiftLogic now holds the shift rules KeyboardState applies (behavior preserved); autocapitalization leaves a manual shift unchanged either way.",
+      "test": "autocapitalization keeps a manual shift",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "shift-state/Automatic shift is a shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an automatic shift is a shift without caps lock"
+      ],
+      "decision": "new",
+      "reason": "Over every sequence of up to five shift, type and autocap steps, an automatic shift is shifted without caps lock.",
+      "test": "an automatic shift is a shift without caps lock",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "shift-state/Automatic shift is dismissed by one tap",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "one tap dismisses an automatic shift instead of locking caps"
+      ],
+      "decision": "new",
+      "reason": "An autocapitalized shift followed by one tap returns to off instead of caps lock; removing that branch fails this test and the Quint control.",
+      "test": "one tap dismisses an automatic shift instead of locking caps",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "shift-state/Caps lock implies shift",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "caps lock is always shifted",
+        "two taps from off lock caps"
+      ],
+      "decision": "new",
+      "reason": "No reachable state has caps lock without shift; the extraction keeps the write order so observers never see one.",
+      "test": "caps lock is always shifted",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine invariant; checked by the Quint model and the exhaustive native replay."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "shift-state/Typing keeps caps lock",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "typing ends a one-shot shift",
+        "typing keeps caps lock"
+      ],
+      "decision": "new",
+      "reason": "Typing under caps lock keeps caps lock and shift.",
+      "test": "typing keeps caps lock",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "split-keyboard/Split only where it fits",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "Always narrows keys to fit two halves",
+        "iPhone portrait (393pt) stays single",
+        "setting off keeps one keyboard"
+      ],
+      "decision": "new",
+      "reason": "Portrait iPhone and the off setting stay single; Always narrows keys.",
+      "test": "iPhone portrait (393pt) stays single",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Layout arithmetic over screen widths; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "edit-history/A new edit clears redo",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "new typing clears redo"
+      ],
+      "decision": "new",
+      "reason": "Typing after an undo leaves nothing to redo; the Quint mutant that keeps redo fails the same property.",
+      "test": "new typing clears redo",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Depends on stack state over a sequence of edits; modelled and tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "edit-history/Undo and redo are inverses",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "and offers it to redo",
+        "undo takes the last step"
+      ],
+      "decision": "new",
+      "reason": "Undo takes the last step and offers it to redo; the Quint model checks undo then redo restores the text over every reachable state.",
+      "test": "undo takes the last step",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A property of edit sequences, not of syntax; modelled and tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "edit-history/Undo history is limited",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "the oldest steps are dropped first",
+        "undo history keeps only the last 50 steps"
+      ],
+      "decision": "new",
+      "reason": "Recording 55 steps keeps the last 50 and drops the oldest first.",
+      "test": "undo history keeps only the last 50 steps",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A bound on runtime stack size; tested and modelled instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "edit-history/Undo steps follow words",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a paste is its own step",
+        "a word and its space are one step",
+        "backspace runs group by word"
+      ],
+      "decision": "new",
+      "reason": "A word and its space are one step and backspace runs group by word, matching the Quint grouping properties.",
+      "test": "backspace runs group by word",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Grouping depends on the characters typed; tested and modelled instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "gesture-typing/A finger keeps the layout it landed in",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a lift with no landing is not taken up",
+        "fingers that never lifted are dropped",
+        "read where it landed, a flapping reading still types s",
+        "read where it landed, the tap types s"
+      ],
+      "decision": "new",
+      "reason": "A tap read in the layout it landed in types s where reading per sample typed > or S.",
+      "test": "read where it landed, the tap types s",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Depends on touch timing and layout state; tested instead."
+      }
+    },
+    {
+      "path": "openspec/specs/dictation/spec.md",
+      "requirement": "dictation/Dictation never deletes text it did not type",
+      "state": "new",
+      "contractOnly": true,
+      "selectors": [
+        "mismatch leaves the field untouched",
+        "mismatch refuses to delete",
+        "moved cursor leaves the field untouched",
+        "moved cursor refuses to delete",
+        "revisions replace only dictated text"
+      ],
+      "decision": "new",
+      "reason": "A revision whose context no longer ends with the dictated text deletes nothing.",
+      "test": "mismatch refuses to delete",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Depends on the host's text context at runtime; tested instead."
+      }
+    },
+    {
+      "path": "openspec/specs/dictation/spec.md",
+      "requirement": "dictation/Recognizer failures are said in words",
+      "state": "new",
+      "contractOnly": true,
+      "selectors": [
+        "error 201 says dictation is off",
+        "no raw error code in the bar",
+        "no speech says it heard nothing"
+      ],
+      "decision": "new",
+      "reason": "Error 201 becomes 'Dictation is off' with no raw domain or code.",
+      "test": "error 201 says dictation is off",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Message mapping over runtime strings; tested instead."
+      }
+    },
+    {
+      "path": "openspec/specs/gesture-typing/spec.md",
+      "requirement": "gesture-typing/Drifting taps stay taps",
+      "state": "new",
+      "contractOnly": true,
+      "selectors": [
+        "e tap near left edge drifting 17pt into t types e",
+        "o tap near right edge drifting 17pt into r types o",
+        "o tap near top edge drifting 17pt into n types o"
+      ],
+      "decision": "new",
+      "reason": "A tap drifting 17pt across the key edge still types the centre letter.",
+      "test": "o tap near right edge drifting 17pt into r types o",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Geometric thresholds over touch paths; tested instead."
+      }
+    }
+  ]
+}

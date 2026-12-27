@@ -1,0 +1,12 @@
+id: app-group-suite-constant
+valid:
+  - 'let d = UserDefaults(suiteName: KeyboardState.appGroupSuiteName)'
+  - 'let d = UserDefaults(suiteName: appGroupSuiteName) ?? .standard'
+  - 'static let appGroupSuiteName = "group.com.gm2211.tapeze.gesture-tests"'
+  - 'let d = UserDefaults.standard.string(forKey: "suiteName")'
+invalid:
+  - 'let d = UserDefaults(suiteName: "group.com.gm2211.tapeze")'
+  - 'let d = UserDefaults.init(suiteName: "group.com.gm2211.tapeze")'
+  - 'let d = Foundation.UserDefaults(suiteName: "typo")'
+  - 'let d = UserDefaults(suiteName: #"group.com.gm2211.tapeze"#)'
+  - 'UserDefaults(suiteName: "group.x")?.set(1, forKey:"k")'

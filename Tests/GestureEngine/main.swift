@@ -2371,6 +2371,73 @@ do {
            "\(LaunchDiary.unfinished(.started(pid: 15, at: 0), currentPID: 16)?.contains("loading its view") ?? false)", "true")
 }
 
+print("\nShift, caps lock and autocapitalization (formal/ShiftState.qnt)")
+
+do {
+    enum Step: CaseIterable { case tap, type, autoOn, autoOff }
+    func run(_ steps: [Step], from start: ShiftLogic = ShiftLogic()) -> ShiftLogic {
+        var shift = start
+        for step in steps {
+            switch step {
+            case .tap: shift.toggle()
+            case .type: shift.characterInserted()
+            case .autoOn: shift.autocapitalize { true }
+            case .autoOff: shift.autocapitalize { false }
+            }
+        }
+        return shift
+    }
+    // Every state reachable in up to five steps, like the model's exploration.
+    var reachable: [ShiftLogic] = [ShiftLogic()]
+    var frontier: [[Step]] = [[]]
+    for _ in 0..<5 {
+        frontier = frontier.flatMap { path in Step.allCases.map { path + [$0] } }
+        reachable += frontier.map { run($0) }
+    }
+    expect("caps lock is always shifted",
+           "\(reachable.allSatisfy { !$0.isCapsLocked || $0.isShifted })", "true")
+    expect("an automatic shift is a shift without caps lock",
+           "\(reachable.allSatisfy { !$0.isAutomatic || ($0.isShifted && !$0.isCapsLocked) })", "true")
+    expect("one tap dismisses an automatic shift instead of locking caps",
+           "\(run([.autoOn, .tap]) == ShiftLogic())", "true")
+    expect("two taps from off lock caps", "\(run([.tap, .tap]).isCapsLocked)", "true")
+    let locked = run([.tap, .tap, .type])
+    expect("typing keeps caps lock", "\(locked.isCapsLocked && locked.isShifted)", "true")
+    expect("typing ends a one-shot shift", "\(run([.tap, .type]).isShifted)", "false")
+    let manual = run([.tap])
+    expect("autocapitalization keeps a manual shift",
+           "\(run([.autoOff], from: manual) == manual && run([.autoOn], from: manual) == manual)", "true")
+    expect("autocapitalization keeps caps lock", "\(run([.autoOff], from: run([.tap, .tap])).isCapsLocked)", "true")
+}
+
+print("\nUndo history is limited")
+
+do {
+    var history = EditHistory()
+    for i in 0..<(EditHistory.limit + 5) { history.recordInsert("word\(i) ") }
+    expect("undo history keeps only the last 50 steps", "\(history.undoStack.count)", "\(EditHistory.limit)")
+    expect("the oldest steps are dropped first",
+           "\(history.undoStack.first == .inserted("word5 "))", "true")
+}
+
+print("\nA custom layout is kept in the shared app-group store")
+
+do {
+    // The app saves the layout and the keyboard reads it. Both go through
+    // KeyboardState.appGroupSuiteName (stubbed to a test suite here).
+    let key = KeyboardLayoutData.customLayoutDefaultsKey
+    let suite = UserDefaults(suiteName: KeyboardState.appGroupSuiteName)!
+    suite.removeObject(forKey: key)
+    var custom = EditableKeyboardLayout.default
+    custom.letterGrid[0][0].setValue("w", at: .right)
+    KeyboardLayoutData.saveEditableLayout(custom)
+    expect("a saved layout is written to the app-group store", "\(suite.data(forKey: key) != nil)", "true")
+    expect("the keyboard reads the saved layout back from the app-group store",
+           KeyboardLayoutData.savedEditableLayout()?.letterGrid[0][0].value(at: .right) ?? "nil", "w")
+    KeyboardLayoutData.restoreDefaultEditableLayout()
+    expect("restoring the default layout clears the app-group store", "\(suite.data(forKey: key) == nil)", "true")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 JUnit.write(suite: "GestureEngine")
 exit(failures == 0 ? 0 : 1)

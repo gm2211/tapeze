@@ -1,0 +1,5 @@
+# Project-specific rules: `ast-grep test` checks the rules, `ast-grep scan` the code.
+ruleDirs:
+  - lint/rules
+testConfigs:
+  - testDir: lint/rule-tests
