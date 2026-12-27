@@ -1,6 +1,6 @@
 {
   "base": "eeeb705e158e3f0ee6dc76e676ed713ed3d4730f",
-  "digest": "9ad5a91682f178c9e8e0a8670d01fa4665522b339f2cfeb5e55c812946583481",
+  "digest": "9a5371bcb6c86a07dee8fe7ef01dcb8ec7b128f405b890a873976d5fa10221cb",
   "rows": [
     {
       "path": "Tests/Dictation/main.swift",
@@ -53,7 +53,7 @@
         "store-shots make.js parses"
       ],
       "decision": "new",
-      "reason": "The AEL negative control rejects a network import in rail.py; the smoke test shows each tool loads without a simulator or network.",
+      "reason": "The AEL negative control rejects a network import in rail.py; the smoke test shows each tool loads without a simulator or network. Synth.m guards the hinge call so it also compiles against SDKs older than iOS 27, and nil-guards displayID.",
       "test": "rail.py prints its usage without a simulator",
       "staticRule": {
         "rule": "pyproject.toml",

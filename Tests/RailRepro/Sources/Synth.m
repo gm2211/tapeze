@@ -48,10 +48,15 @@
 }
 
 + (NSString *)setHingeDegrees:(double)degrees {
+#if defined(__IPHONE_27_0)
     XCUIHinge *hinge = XCUIDevice.sharedDevice.hinge;
     if (!hinge) return @"no hinge";
     hinge.angle = degrees * M_PI / 180;
     return @"";
+#else
+    // XCUIHinge arrived with the iOS 27 SDK; older SDKs (such as CI's) have no hinge.
+    return @"no hinge";
+#endif
 }
 
 + (UIImage *)imageOfScreen:(NSInteger)index {
