@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "architecture": {
+    "required": true,
+    "tool": "ael",
+    "requireNegativeControl": true,
+    "allowCoverageRegression": false
+  },
+  "policy": "warn",
+  "testReports": [],
+  "reviewRecords": "openspec/reviews"
+}

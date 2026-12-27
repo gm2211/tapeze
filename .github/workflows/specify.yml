@@ -1,0 +1,17 @@
+# Managed by Specify. Remove this line before customizing the workflow.
+# To link test reports, add a test job and pass its test-reports-artifact to the formal job.
+name: Specify
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  formal:
+    uses: gm2211/specify/.github/workflows/formal.yml@v0.14.1
+    with:
+      specify-ref: v0.14.1
+  comment:
+    needs: formal
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@v0.14.1
