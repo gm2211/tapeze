@@ -8,5 +8,13 @@
   },
   "policy": "warn",
   "testReports": [],
-  "reviewRecords": "openspec/reviews"
+  "reviewRecords": "openspec/reviews",
+  "gate": {
+    "pushRecords": true
+  },
+  "waivers": {
+    "approvers": [
+      "gm2211"
+    ]
+  }
 }
