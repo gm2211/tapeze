@@ -77,6 +77,11 @@ shellcheck $(git ls-files '*.sh' ':!formal')
 
 The full lint set (ruff, ESLint, clang-tidy) is in `.github/workflows/specify.yml`.
 
+Every gate run is recorded as a Git note under `refs/notes/specify-gate`
+(`"gate": {"pushRecords": true}` pushes them). To fetch them in a clone, run once:
+`git config --add remote.origin.fetch '+refs/notes/specify-gate*:refs/notes/remotes/origin/specify-gate*'`.
+`./formal/specify gate-stats` reports pass rates and timings.
+
 ## Shipping to TestFlight
 
 Run `scripts/upload-testflight.sh` on the Mac. Never archive with

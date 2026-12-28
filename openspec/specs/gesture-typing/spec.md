@@ -54,7 +54,12 @@ Each touch SHALL be read in the keyboard layout that was on screen when the fing
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/KeyboardViewController.swift
 - Test-source: Tests/GestureEngine/main.swift
-- Formal: none (small table keyed by touch; covered by native regression tests including the counterexample read per sample)
+- Formal: quint formal/TouchFrames.qnt storedFrameIsLanding main=TouchFrames
+- Formal: quint formal/TouchFrames.qnt storedFrameIsLanding main=SampleOverwrites expect=fails
+- Formal: quint formal/TouchFrames.qnt liftReadsLandingOrNothing main=TouchFrames
+- Formal: quint formal/TouchFrames.qnt liftReadsLandingOrNothing main=LiftReadsCurrent expect=fails
+- Formal: quint formal/TouchFrames.qnt tableWithinLimit main=TouchFrames
+- Formal: quint formal/TouchFrames.qnt tableWithinLimit main=NoLimit expect=fails
 - Verify: test read where it landed, the tap types s
 - Verify: test read where it landed, a flapping reading still types s
 - Verify: test a lift with no landing is not taken up

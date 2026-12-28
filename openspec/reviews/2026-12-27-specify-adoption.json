@@ -1,6 +1,6 @@
 {
   "base": "eeeb705e158e3f0ee6dc76e676ed713ed3d4730f",
-  "digest": "9a5371bcb6c86a07dee8fe7ef01dcb8ec7b128f405b890a873976d5fa10221cb",
+  "digest": "26437f1f01d36b020338ce6b83516e995a8ba2ed6fd2f3546a45671cc70eb960",
   "rows": [
     {
       "path": "Tests/Dictation/main.swift",
@@ -135,6 +135,26 @@
       "staticRule": {
         "rule": "pyproject.toml",
         "reason": "Ruff banned-api TID251 rejects network imports in Python tools; eslint.config.mjs no-restricted-syntax does the same for JavaScript, with fixtures in lint/fixtures."
+      }
+    },
+    {
+      "path": "formal/DictationEdit.qnt",
+      "requirement": "dictation/Dictation never deletes text it did not type",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "mismatch leaves the field untouched",
+        "mismatch refuses to delete",
+        "moved cursor leaves the field untouched",
+        "moved cursor refuses to delete",
+        "revisions replace only dictated text"
+      ],
+      "decision": "new",
+      "reason": "New Quint model: every character a revision removes matches the dictated text under full context; the mutant without the suffix check fails, and the truncated-context instance records issue #164.",
+      "test": "mismatch refuses to delete",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A model of runtime state, not a structural property."
       }
     },
     {
@@ -286,6 +306,25 @@
       "staticRule": {
         "rule": "none",
         "reason": "A state-machine property; checked by the Quint model and native test."
+      }
+    },
+    {
+      "path": "formal/TouchFrames.qnt",
+      "requirement": "gesture-typing/A finger keeps the layout it landed in",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a lift with no landing is not taken up",
+        "fingers that never lifted are dropped",
+        "read where it landed, a flapping reading still types s",
+        "read where it landed, the tap types s"
+      ],
+      "decision": "new",
+      "reason": "New Quint model: a stored frame is always the finger's landing frame, a lift reads that frame or nothing, and the table stays within its limit; each mutant fails.",
+      "test": "read where it landed, the tap types s",
+      "staticRule": {
+        "rule": "none",
+        "reason": "A model of runtime state, not a structural property."
       }
     },
     {
@@ -555,7 +594,7 @@
         "read where it landed, the tap types s"
       ],
       "decision": "new",
-      "reason": "A tap read in the layout it landed in types s where reading per sample typed > or S.",
+      "reason": "A tap read in the layout it landed in types s where reading per sample typed > or S. The Quint model checks a stored frame is always the landing frame and the table stays within its limit.",
       "test": "read where it landed, the tap types s",
       "staticRule": {
         "rule": "none",
@@ -934,31 +973,11 @@
         "read where it landed, the tap types s"
       ],
       "decision": "new",
-      "reason": "A tap read in the layout it landed in types s where reading per sample typed > or S.",
+      "reason": "A tap read in the layout it landed in types s where reading per sample typed > or S. The Quint model checks a stored frame is always the landing frame and the table stays within its limit.",
       "test": "read where it landed, the tap types s",
       "staticRule": {
         "rule": "none",
         "reason": "Depends on touch timing and layout state; tested instead."
-      }
-    },
-    {
-      "path": "openspec/specs/dictation/spec.md",
-      "requirement": "dictation/Dictation never deletes text it did not type",
-      "state": "new",
-      "contractOnly": true,
-      "selectors": [
-        "mismatch leaves the field untouched",
-        "mismatch refuses to delete",
-        "moved cursor leaves the field untouched",
-        "moved cursor refuses to delete",
-        "revisions replace only dictated text"
-      ],
-      "decision": "new",
-      "reason": "A revision whose context no longer ends with the dictated text deletes nothing.",
-      "test": "mismatch refuses to delete",
-      "staticRule": {
-        "rule": "none",
-        "reason": "Depends on the host's text context at runtime; tested instead."
       }
     },
     {

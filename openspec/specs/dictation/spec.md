@@ -8,7 +8,9 @@ Dictation in the keyboard and the app: applying recognized text to the field wit
 
 ### Requirement: Dictation never deletes text it did not type
 
-When the recognizer revises its text, the keyboard SHALL delete only the dictated text it inserted, and only when the text before the cursor still ends with it. If the field changed or the cursor moved, the revision SHALL be refused and the field left untouched.
+When the recognizer revises its text, the keyboard SHALL delete only when the text the host shows before the cursor still ends with the dictated text, or is a non-empty, shorter ending of it, which is taken to be a truncated view. Otherwise a revision that would delete SHALL be refused and the field left untouched. Assuming the host shows all the text before the cursor, every character deleted SHALL match the dictated text at the same distance from the cursor.
+
+Known gap (issue #164): iOS may show only the end of the text, and the keyboard cannot check what it is not shown. With dictated text "aaa", a field that now reads "baa" and a host that shows its last two characters "aa", discarding the dictation deletes three characters, including the "b". The same trust applies when the whole field really is shorter than the dictation: with dictated text "ab" and a field that holds only "b", the revision is accepted and removes the "b" rather than being refused.
 
 - Implementation: tapezeKeyboard/DictationText.swift
 - Implementation: tapezeKeyboard/InKeyboardDictation.swift
@@ -16,7 +18,11 @@ When the recognizer revises its text, the keyboard SHALL delete only the dictate
 - Implementation: tapezeKeyboard/DictationOverlayView.swift
 - Implementation: tapeze/DictationView.swift
 - Test-source: Tests/Dictation/main.swift
-- Formal: none (string edit planning over the host's text context; covered by native dictation tests with refused counterexamples)
+- Formal: quint formal/DictationEdit.qnt removedTextMatchesTyped main=DictationEdit
+- Formal: quint formal/DictationEdit.qnt removedTextMatchesTyped main=DictationEditNoSuffixCheck expect=fails
+- Formal: quint formal/DictationEdit.qnt removedTextMatchesTyped main=DictationEditTruncated expect=fails
+- Formal: quint formal/DictationEdit.qnt visibleDeletionMatchesTyped main=DictationEditTruncated
+- Formal: quint formal/DictationEdit.qnt visibleDeletionMatchesTyped main=DictationEditNoSuffixCheckTruncated expect=fails
 - Verify: test mismatch refuses to delete
 - Verify: test mismatch leaves the field untouched
 - Verify: test moved cursor refuses to delete
@@ -25,7 +31,7 @@ When the recognizer revises its text, the keyboard SHALL delete only the dictate
 
 #### Scenario: Field edited during dictation
 
-- **WHEN** the text before the cursor no longer ends with what dictation typed
+- **WHEN** the text before the cursor neither ends with what dictation typed nor is a non-empty, shorter ending of it
 - **THEN** the revision deletes nothing and the field keeps its text
 
 ### Requirement: Recognizer failures are said in words

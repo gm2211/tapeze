@@ -11,7 +11,33 @@
       ]
     },
     "dictation/Dictation never deletes text it did not type": {
-      "waived": "string edit planning over the host's text context; covered by native dictation tests with refused counterexamples"
+      "links": [
+        {
+          "link": "quint formal/DictationEdit.qnt removedTextMatchesTyped invariant tlc main=DictationEdit",
+          "expect": "holds",
+          "definition": "file:4f074e10a52c7ec1"
+        },
+        {
+          "link": "quint formal/DictationEdit.qnt removedTextMatchesTyped invariant tlc main=DictationEditNoSuffixCheck",
+          "expect": "fails",
+          "definition": "file:4f074e10a52c7ec1"
+        },
+        {
+          "link": "quint formal/DictationEdit.qnt removedTextMatchesTyped invariant tlc main=DictationEditTruncated",
+          "expect": "fails",
+          "definition": "file:4f074e10a52c7ec1"
+        },
+        {
+          "link": "quint formal/DictationEdit.qnt visibleDeletionMatchesTyped invariant tlc main=DictationEditNoSuffixCheckTruncated",
+          "expect": "fails",
+          "definition": "file:4f074e10a52c7ec1"
+        },
+        {
+          "link": "quint formal/DictationEdit.qnt visibleDeletionMatchesTyped invariant tlc main=DictationEditTruncated",
+          "expect": "holds",
+          "definition": "file:4f074e10a52c7ec1"
+        }
+      ]
     },
     "dictation/Recognizer failures are said in words": {
       "waived": "message mapping; covered by native dictation tests"
@@ -103,7 +129,38 @@
       ]
     },
     "gesture-typing/A finger keeps the layout it landed in": {
-      "waived": "small table keyed by touch; covered by native regression tests including the counterexample read per sample"
+      "links": [
+        {
+          "link": "quint formal/TouchFrames.qnt liftReadsLandingOrNothing invariant tlc main=LiftReadsCurrent",
+          "expect": "fails",
+          "definition": "file:8acc0782e1d3f83f"
+        },
+        {
+          "link": "quint formal/TouchFrames.qnt liftReadsLandingOrNothing invariant tlc main=TouchFrames",
+          "expect": "holds",
+          "definition": "file:8acc0782e1d3f83f"
+        },
+        {
+          "link": "quint formal/TouchFrames.qnt storedFrameIsLanding invariant tlc main=SampleOverwrites",
+          "expect": "fails",
+          "definition": "file:8acc0782e1d3f83f"
+        },
+        {
+          "link": "quint formal/TouchFrames.qnt storedFrameIsLanding invariant tlc main=TouchFrames",
+          "expect": "holds",
+          "definition": "file:8acc0782e1d3f83f"
+        },
+        {
+          "link": "quint formal/TouchFrames.qnt tableWithinLimit invariant tlc main=NoLimit",
+          "expect": "fails",
+          "definition": "file:8acc0782e1d3f83f"
+        },
+        {
+          "link": "quint formal/TouchFrames.qnt tableWithinLimit invariant tlc main=TouchFrames",
+          "expect": "holds",
+          "definition": "file:8acc0782e1d3f83f"
+        }
+      ]
     },
     "gesture-typing/Drifting taps stay taps": {
       "waived": "geometric threshold over continuous touch paths; covered by the native gesture regression suite"
@@ -239,7 +296,7 @@
       "models": []
     },
     "dictation/Dictation never deletes text it did not type": {
-      "intent": "b42fa2e118fb2fc6",
+      "intent": "93d573f65a3d5708",
       "tests": [
         "mismatch leaves the field untouched",
         "mismatch refuses to delete",
@@ -260,7 +317,9 @@
         "Test-source Tests/Dictation/main.swift"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "formal/DictationEdit.qnt 4f074e10a52c7ec1aa248e3a95fd215142a1076743a49275374ae15203dc1aa5"
+      ]
     },
     "dictation/Recognizer failures are said in words": {
       "intent": "3c10f2b207deb6aa",
@@ -374,7 +433,9 @@
         "Test-source Tests/GestureEngine/main.swift"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "formal/TouchFrames.qnt 8acc0782e1d3f83f3cab4ed132bf125259e2062f9e42d7b820b7d3b32e7c0104"
+      ]
     },
     "gesture-typing/Drifting taps stay taps": {
       "intent": "5bee9d3ac19ac3f9",
