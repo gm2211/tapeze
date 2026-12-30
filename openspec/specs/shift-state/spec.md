@@ -13,6 +13,7 @@ While caps lock is on, the keyboard SHALL be shifted.
 - Implementation: tapezeKeyboard/KeyboardState.swift
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Test-source: Tests/GestureEngine/main.swift
+- Invariant: yes
 - Formal: quint formal/ShiftState.qnt capsImpliesShifted main=ShiftState
 - Formal: quint formal/ShiftState.qnt capsImpliesShifted main=TypingDropsShiftUnderCaps expect=fails
 - Verify: test caps lock is always shifted
@@ -46,6 +47,7 @@ A shift marked as automatic SHALL be a raised shift without caps lock.
 - Implementation: tapezeKeyboard/KeyboardState.swift
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Test-source: Tests/GestureEngine/main.swift
+- Invariant: yes
 - Formal: quint formal/ShiftState.qnt automaticImpliesShifted main=ShiftState
 - Formal: quint formal/ShiftState.qnt automaticImpliesShifted main=ToggleKeepsAutomatic expect=fails
 - Verify: test an automatic shift is a shift without caps lock
@@ -62,6 +64,7 @@ Inserting a character SHALL NOT clear caps lock or lower shift while caps lock i
 - Implementation: tapezeKeyboard/KeyboardState.swift
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Test-source: Tests/GestureEngine/main.swift
+- Invariant: yes
 - Formal: quint formal/ShiftState.qnt typingKeepsCapsLock main=ShiftState
 - Formal: quint formal/ShiftState.qnt typingKeepsCapsLock main=TypingClearsCaps expect=fails
 - Verify: test typing keeps caps lock

@@ -21,7 +21,6 @@ Settings the app writes and the keyboard reads SHALL be stored in the app group 
 - Implementation: tapeze/PrivacyInfo.xcprivacy
 - Implementation: tapezeKeyboard/PrivacyInfo.xcprivacy
 - Test-source: Tests/GestureEngine/main.swift
-- Formal: none (persistence through UserDefaults; the suite-name rule is the ast-grep rule app-group-suite-constant in lint/rules)
 - Verify: test a saved layout is written to the app-group store
 - Verify: test the keyboard reads the saved layout back from the app-group store
 - Verify: test restoring the default layout clears the app-group store

@@ -17,7 +17,6 @@ The TestFlight upload SHALL refuse an IPA in which the app or the keyboard exten
 - Implementation: Config/TestFlightExportOptions.plist
 - Implementation: Tapeze.xcodeproj/project.pbxproj
 - Test-source: Tests/Release/test-app-group-check.sh
-- Formal: none (inspects signed bundles with codesign; covered by a native test on ad-hoc signed IPAs)
 - Verify: test an IPA whose app and keyboard carry the app group ships
 - Verify: test an IPA whose keyboard lacks the app group is refused
 - Verify: test an IPA whose app lacks the app group is refused

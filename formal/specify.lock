@@ -39,9 +39,6 @@
         }
       ]
     },
-    "dictation/Recognizer failures are said in words": {
-      "waived": "message mapping; covered by native dictation tests"
-    },
     "edit-history/A new edit clears redo": {
       "links": [
         {
@@ -162,27 +159,6 @@
         }
       ]
     },
-    "gesture-typing/Drifting taps stay taps": {
-      "waived": "geometric threshold over continuous touch paths; covered by the native gesture regression suite"
-    },
-    "gesture-typing/Platform-free typing core": {
-      "waived": "structural import rule enforced by the ast-grep rule platform-free-typing-core in lint/rules; the native suites compiling these files on macOS is the behavioral check"
-    },
-    "gesture-typing/Tap types the centre letter, a flick types the surrounding letter": {
-      "waived": "geometric gesture classification over continuous touch paths; covered by the native gesture regression suite"
-    },
-    "native-test-reports/Native suites write JUnit reports": {
-      "waived": "test harness plumbing; the reports it writes are what the gate reads"
-    },
-    "native-test-reports/Verification tools are pinned": {
-      "waived": "managed by Specify, which records the script's digest in formal/specify.install.json and checks it with doctor"
-    },
-    "release/Refuse to ship without the app group entitlement": {
-      "waived": "inspects signed bundles with codesign; covered by a native test on ad-hoc signed IPAs"
-    },
-    "settings-sharing/Shared settings use the app group": {
-      "waived": "persistence through UserDefaults; the suite-name rule is the ast-grep rule app-group-suite-constant in lint/rules"
-    },
     "shift-state/Autocapitalization keeps a manual shift": {
       "links": [
         {
@@ -252,12 +228,6 @@
           "definition": "file:e3da6d4342bd5994"
         }
       ]
-    },
-    "split-keyboard/Split only where it fits": {
-      "waived": "layout arithmetic over screen widths; covered by native layout tests"
-    },
-    "split-keyboard/Touches belong to the half they land on": {
-      "waived": "geometric hit testing; covered by native layout tests"
     }
   },
   "review": {
@@ -319,7 +289,8 @@
       "bounds": [],
       "models": [
         "formal/DictationEdit.qnt 4f074e10a52c7ec1aa248e3a95fd215142a1076743a49275374ae15203dc1aa5"
-      ]
+      ],
+      "invariant": true
     },
     "dictation/Recognizer failures are said in words": {
       "intent": "3c10f2b207deb6aa",
@@ -355,7 +326,8 @@
       "bounds": [],
       "models": [
         "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
-      ]
+      ],
+      "invariant": true
     },
     "edit-history/Undo and redo are inverses": {
       "intent": "53d8b4b08861aa44",
@@ -374,7 +346,8 @@
       "bounds": [],
       "models": [
         "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
-      ]
+      ],
+      "invariant": true
     },
     "edit-history/Undo history is limited": {
       "intent": "73286fd0790a5c6a",
@@ -393,7 +366,8 @@
       "bounds": [],
       "models": [
         "formal/EditHistory.qnt 3978ceb540eb73a6ebf25a33a50ab91356dfee318fc99a821b77a5b80eb9128e"
-      ]
+      ],
+      "invariant": true
     },
     "edit-history/Undo steps follow words": {
       "intent": "964f99926cb3e996",
@@ -435,7 +409,8 @@
       "bounds": [],
       "models": [
         "formal/TouchFrames.qnt 8acc0782e1d3f83f3cab4ed132bf125259e2062f9e42d7b820b7d3b32e7c0104"
-      ]
+      ],
+      "invariant": true
     },
     "gesture-typing/Drifting taps stay taps": {
       "intent": "5bee9d3ac19ac3f9",
@@ -625,7 +600,8 @@
       "bounds": [],
       "models": [
         "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
-      ]
+      ],
+      "invariant": true
     },
     "shift-state/Automatic shift is dismissed by one tap": {
       "intent": "fc55fd917a7124b4",
@@ -664,7 +640,8 @@
       "bounds": [],
       "models": [
         "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
-      ]
+      ],
+      "invariant": true
     },
     "shift-state/Typing keeps caps lock": {
       "intent": "76b07e7a9403dd9a",
@@ -684,7 +661,8 @@
       "bounds": [],
       "models": [
         "formal/ShiftState.qnt e3da6d4342bd5994805a96469da8afd56e8881b9b85b53e6f25e4f6057257d68"
-      ]
+      ],
+      "invariant": true
     },
     "split-keyboard/Split only where it fits": {
       "intent": "51b0c05b97283957",

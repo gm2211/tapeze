@@ -18,6 +18,7 @@ Known gap (issue #164): iOS may show only the end of the text, and the keyboard 
 - Implementation: tapezeKeyboard/DictationOverlayView.swift
 - Implementation: tapeze/DictationView.swift
 - Test-source: Tests/Dictation/main.swift
+- Invariant: yes
 - Formal: quint formal/DictationEdit.qnt removedTextMatchesTyped main=DictationEdit
 - Formal: quint formal/DictationEdit.qnt removedTextMatchesTyped main=DictationEditNoSuffixCheck expect=fails
 - Formal: quint formal/DictationEdit.qnt removedTextMatchesTyped main=DictationEditTruncated expect=fails
@@ -40,7 +41,6 @@ A dictation failure SHALL be shown as a plain sentence, never as a raw error dom
 
 - Implementation: tapezeKeyboard/DictationText.swift
 - Test-source: Tests/Dictation/main.swift
-- Formal: none (message mapping; covered by native dictation tests)
 - Verify: test no raw error code in the bar
 - Verify: test error 201 says dictation is off
 - Verify: test no speech says it heard nothing

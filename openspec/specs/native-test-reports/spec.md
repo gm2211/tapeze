@@ -18,7 +18,6 @@ Each native suite (gestures, dictation, release, tools) SHALL record every check
 - Implementation: Tests/Tools/test-tools.sh
 - Implementation: scripts/test-gestures.sh
 - Implementation: scripts/test-dictation.sh
-- Formal: none (test harness plumbing; the reports it writes are what the gate reads)
 - Verify: test plain tap types i
 - Verify: test mismatch refuses to delete
 - Verify: test an IPA with no app bundles is refused
@@ -35,7 +34,6 @@ The tools the gate needs (AEL, Quint) SHALL be installed by formal/install-tools
 
 - Implementation: formal/install-tools.sh
 - Implementation: openspec/config.yaml
-- Formal: none (managed by Specify, which records the script's digest in formal/specify.install.json and checks it with doctor)
 - Verify: test install-tools.sh parses
 
 #### Scenario: Checksum mismatch

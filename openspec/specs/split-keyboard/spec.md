@@ -13,7 +13,6 @@ The keyboard SHALL stay a single keyboard on an iPhone in portrait and whenever 
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/KeyboardState.swift
 - Test-source: Tests/GestureEngine/main.swift
-- Formal: none (layout arithmetic over screen widths; covered by native layout tests)
 - Verify: test iPhone portrait (393pt) stays single
 - Verify: test setting off keeps one keyboard
 - Verify: test Always narrows keys to fit two halves
@@ -29,7 +28,6 @@ A touch on a split keyboard SHALL be assigned to the half under it, and a touch 
 
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Test-source: Tests/GestureEngine/main.swift
-- Formal: none (geometric hit testing; covered by native layout tests)
 - Verify: test a finger on the left half
 - Verify: test a finger outside the halves
 - Verify: test a finger on the right half belongs to the right half

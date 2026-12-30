@@ -15,7 +15,6 @@ A tap on a letter key SHALL type that key's centre letter, and a flick toward on
 - Implementation: tapezeKeyboard/KeyboardView.swift
 - Implementation: tapezeKeyboard/KeyView.swift
 - Test-source: Tests/GestureEngine/main.swift
-- Formal: none (geometric gesture classification over continuous touch paths; covered by the native gesture regression suite)
 - Verify: test plain tap types i
 - Verify: test o swipe up-left types q
 - Verify: test short o flick right (0.65 half-sides) types b
@@ -37,7 +36,6 @@ A tap whose contact point drifts up to 20pt while the finger is down, including 
 
 - Implementation: tapezeKeyboard/GestureEngine.swift
 - Test-source: Tests/GestureEngine/main.swift
-- Formal: none (geometric threshold over continuous touch paths; covered by the native gesture regression suite)
 - Verify: test o tap near right edge drifting 17pt into r types o
 - Verify: test o tap near top edge drifting 17pt into n types o
 - Verify: test e tap near left edge drifting 17pt into t types e
@@ -54,6 +52,7 @@ Each touch SHALL be read in the keyboard layout that was on screen when the fing
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/KeyboardViewController.swift
 - Test-source: Tests/GestureEngine/main.swift
+- Invariant: yes
 - Formal: quint formal/TouchFrames.qnt storedFrameIsLanding main=TouchFrames
 - Formal: quint formal/TouchFrames.qnt storedFrameIsLanding main=SampleOverwrites expect=fails
 - Formal: quint formal/TouchFrames.qnt liftReadsLandingOrNothing main=TouchFrames
@@ -77,7 +76,6 @@ The gesture engine, layout tables and dictation text logic SHALL import only Fou
 - Implementation: tapezeKeyboard/GestureEngine.swift
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/DictationText.swift
-- Formal: none (structural import rule enforced by the ast-grep rule platform-free-typing-core in lint/rules; the native suites compiling these files on macOS is the behavioral check)
 - Verify: test plain tap types i
 - Verify: test mismatch refuses to delete
 

@@ -7,7 +7,7 @@
     "allowCoverageRegression": false,
     "waiver": {
       "reason": "AEL 0.3.0 does not parse Swift or Objective-C. The app and keyboard extension are Swift; their boundaries are checked by the ast-grep rules in lint/rules and by the Xcode targets in project.yml.",
-      "reviewedBy": "Specify adoption agent; owner reviews in the adoption PR"
+      "reviewedBy": "pending: gm2211"
     }
   },
   "policy": "strict",

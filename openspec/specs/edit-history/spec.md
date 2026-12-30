@@ -12,6 +12,7 @@ While the text before the cursor is what the keyboard left there, undoing a step
 
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/KeyboardViewController.swift
+- Invariant: yes
 - Formal: quint formal/EditHistory.qnt undoThenRedoKeepsText main=EditHistory
 - Formal: quint formal/EditHistory.qnt undoThenRedoKeepsText main=ReverseOneChar expect=fails
 - Formal: quint formal/EditHistory.qnt undoRestoresEarlierText main=EditHistory
@@ -30,6 +31,7 @@ The undo history SHALL never hold more steps than its limit, dropping the oldest
 
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/KeyboardViewController.swift
+- Invariant: yes
 - Formal: quint formal/EditHistory.qnt undoStackWithinLimit main=EditHistory
 - Formal: quint formal/EditHistory.qnt undoStackWithinLimit main=NoTrim expect=fails
 - Verify: test undo history keeps only the last 50 steps
@@ -46,6 +48,7 @@ Recording a new insertion or deletion SHALL discard every step that could be red
 
 - Implementation: tapezeKeyboard/KeyboardLayout.swift
 - Implementation: tapezeKeyboard/KeyboardViewController.swift
+- Invariant: yes
 - Formal: quint formal/EditHistory.qnt newEditClearsRedo main=EditHistory
 - Formal: quint formal/EditHistory.qnt newEditClearsRedo main=KeepsRedo expect=fails
 - Verify: test new typing clears redo
