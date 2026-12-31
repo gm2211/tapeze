@@ -1281,12 +1281,17 @@ struct KeyboardView: View {
         case .backspace:
             backspacePath.append(point)
             // A finger that slides is scrubbing or swiping, not holding.
-            if let first = backspacePath.first,
-               distance(first, point) > BackspaceRepeater.stillnessRadius {
+            // Stillness is measured from where the hold began: the touchdown,
+            // or the spot a scrub came back to.
+            if let anchor = backspaceRepeater.anchor ?? backspacePath.first,
+               distance(anchor, point) > BackspaceRepeater.stillnessRadius {
                 backspaceRepeater.stop()
             }
             if backspaceScrub.observe(point, keySide: ctx.keySide) {
                 onDeleteWord()
+                // Swiped out and back, then held: keep deleting words until
+                // the finger lifts or moves on.
+                backspaceRepeater.holdWords(at: point, deleteWord: onDeleteWord)
             }
         case .none:
             guard !longPressTriggered else {
@@ -4148,10 +4153,23 @@ final class BackspaceRepeater {
     private var repeats = 0
     /// True once the hold has deleted anything.
     private(set) var didRepeat = false
+    /// Where a hold after a scrub began, so stillness is measured from
+    /// there rather than from the touchdown. Nil until a scrub deletes.
+    private(set) var anchor: CGPoint?
 
     func start(deleteCharacter: @escaping () -> Void, deleteWord: @escaping () -> Void) {
         reset()
         schedule(after: Self.initialDelay, deleteCharacter, deleteWord)
+    }
+
+    /// A swipe out and back has just deleted a word. If the finger now
+    /// stays put, keep deleting whole words, as a long hold does, starting
+    /// after `initialDelay`. Each new scrub restarts the wait.
+    func holdWords(at point: CGPoint, deleteWord: @escaping () -> Void) {
+        stop()
+        anchor = point
+        repeats = Self.charactersBeforeWords
+        schedule(after: Self.initialDelay, {}, deleteWord)
     }
 
     func stop() {
@@ -4163,6 +4181,7 @@ final class BackspaceRepeater {
         stop()
         repeats = 0
         didRepeat = false
+        anchor = nil
     }
 
     private func schedule(after delay: TimeInterval, _ deleteCharacter: @escaping () -> Void, _ deleteWord: @escaping () -> Void) {
