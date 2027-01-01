@@ -18,6 +18,9 @@ struct KeyboardView: View {
     let onMoveCursor: (Int) -> Void
     /// Moves the cursor by whole words: negative is left, positive right.
     var onMoveCursorByWord: (Int) -> Void = { _ in }
+    /// Moves the cursor a line up (negative) or down, from the space-bar
+    /// joystick.
+    var onMoveCursorByLine: (Int) -> Void = { _ in }
     let onNextKeyboard: (() -> Void)?
     /// Undo, redo and copy from the tool column.
     var onToolAction: (ToolColumnAction) -> Void = { _ in }
@@ -48,6 +51,7 @@ struct KeyboardView: View {
     @State private var backspaceScrub = BackspaceScrubTracker()
     @State private var backspaceRepeater = BackspaceRepeater()
     @State private var spaceCursor = SpaceCursorTracker()
+    @State private var joystick = SpaceJoystickModel()
     @State private var currentKeySide: CGFloat = 1
     @State private var longPressTask: DispatchWorkItem?
     @State private var longPressTriggered = false
@@ -610,6 +614,33 @@ struct KeyboardView: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: state.notice)
+            .overlay(alignment: .top) {
+                if let preview = state.selectionPreview {
+                    Text(KeyboardState.describe(preview))
+                        .keyFont(size: 14, weight: .medium, scales: false)
+                        .foregroundColor(state.theme.specialTextColor)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(state.theme.activeKeyBackground)
+                                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                        )
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                SpaceJoystickView(
+                    model: joystick,
+                    offsetX: activeTrailOffsetX,
+                    totalWidth: totalWidth,
+                    theme: state.theme
+                )
+                .allowsHitTesting(false)
+            }
             .overlay(alignment: .topLeading) {
                 if let holdPicker {
                     HoldPickerView(
@@ -1245,7 +1276,11 @@ struct KeyboardView: View {
         switch activeBridge {
         case .space:
             gestureEngine.touchBegan(at: point)
-            spaceCursor.begin(at: point, time: ProcessInfo.processInfo.systemUptime)
+            spaceCursor.begin(
+                at: point, time: ProcessInfo.processInfo.systemUptime,
+                roomBelow: ctx.totalHeight - point.y
+            )
+            startJoystickClock()
         case .backspace:
             backspacePath = [point]
             backspaceScrub.reset(start: point)
@@ -1380,6 +1415,7 @@ struct KeyboardView: View {
 
         case .space:
             trackSpaceCursor(at: point)
+            stopJoystick()
             if spaceCursor.didMoveCursor {
                 // The finger already moved the cursor while it was down (a
                 // trackpad drag or a word scrub), so lifting adds nothing.
@@ -1563,13 +1599,39 @@ struct KeyboardView: View {
 
     /// Moves the cursor live while a finger drags or scrubs on the space bar.
     private func trackSpaceCursor(at point: CGPoint) {
-        guard let move = spaceCursor.observe(point, time: ProcessInfo.processInfo.systemUptime) else { return }
+        let move = spaceCursor.observe(point, time: ProcessInfo.processInfo.systemUptime)
+        syncJoystick()
+        if let move { performSpaceMove(move) }
+    }
+
+    private func performSpaceMove(_ move: SpaceCursorTracker.Move) {
         switch move {
         case .characters(let offset):
             onMoveCursor(offset)
         case .words(let offset):
             onMoveCursorByWord(offset)
+        case .lines(let offset):
+            onMoveCursorByLine(offset)
         }
+    }
+
+    /// A thumb held still on the space bar sends no samples, so a clock
+    /// opens the joystick and repeats its lines.
+    private func startJoystickClock() {
+        joystick.start { [spaceCursor = _spaceCursor] in
+            let move = spaceCursor.wrappedValue.tick(time: ProcessInfo.processInfo.systemUptime)
+            return (move, spaceCursor.wrappedValue)
+        } apply: { move in
+            performSpaceMove(move)
+        }
+    }
+
+    private func syncJoystick() {
+        joystick.show(spaceCursor)
+    }
+
+    private func stopJoystick() {
+        joystick.stop()
     }
 
     private func abandonStaleGesture() {
@@ -1591,6 +1653,7 @@ struct KeyboardView: View {
         backspaceScrub.reset()
         backspaceRepeater.reset()
         spaceCursor = SpaceCursorTracker()
+        stopJoystick()
         state.gestureTrailPoints = []
         setActiveKey(nil)
     }
@@ -2432,7 +2495,8 @@ struct KeyboardView: View {
     // MARK: - Tool column
 
     private var toolItems: [ToolColumnItem] {
-        state.toolColumnConfig.items(recents: state.toolEmoji)
+        if state.selectionPreview != nil { return ToolColumnItem.selectionItems }
+        return state.toolColumnConfig.items(recents: state.toolEmoji)
     }
 
     /// Height of the hide-keyboard bar above the wheel, zero when it is off.
@@ -2650,6 +2714,19 @@ struct KeyboardView: View {
             onToolAction(.redo)
         case .copy:
             onToolAction(.copy)
+        case .select:
+            // The column swaps to the selection's actions; show them from
+            // the top.
+            toolWheel.offset = 0
+            onToolAction(.select)
+        case .selectionCut:
+            onToolAction(.selectionCut)
+        case .selectionCopy:
+            onToolAction(.selectionCopy)
+        case .selectionDelete:
+            onToolAction(.selectionDelete)
+        case .selectionDone:
+            onToolAction(.selectionCancel)
         case .paste:
             if pasteFromClipboard() {
                 state.afterCharacterInserted()
@@ -4207,6 +4284,8 @@ final class BackspaceRepeater {
 /// go through `onCharacter` like any other typing.
 enum ToolColumnAction: Equatable {
     case undo, redo, copy
+    /// Opens the keyboard's own selection at the cursor, then acts on it.
+    case select, selectionCut, selectionCopy, selectionDelete, selectionCancel
     /// Hides the keyboard, as the system keyboard's dismiss key does.
     case dismiss
 }
@@ -4343,6 +4422,124 @@ struct ExtendedBridgeShape: Shape {
 
 /// The strip of a held letter's number and accents, drawn above the finger.
 /// The first choice opens under the finger; sliding sideways moves along it.
+// MARK: - Space-Bar Joystick
+
+/// Drives the ring shown while the space-bar joystick is open, and the
+/// clock that opens it and repeats lines while the thumb rests. Observed
+/// only by the ring, so it moving doesn't redraw the keys.
+final class SpaceJoystickModel: ObservableObject {
+    /// Where the joystick opened, nil while it is closed.
+    @Published private(set) var center: CGPoint?
+    /// How far the thumb leans from `center`.
+    @Published private(set) var lean: CGSize = .zero
+    /// -1 while moving lines up, 1 down, 0 otherwise.
+    @Published private(set) var lineDirection = 0
+
+    private var timer: Timer?
+    private let opening = UIImpactFeedbackGenerator(style: .light)
+    private let line = UISelectionFeedbackGenerator()
+
+    /// `tick` advances the tracker and returns its move and new state;
+    /// `apply` carries the move out.
+    func start(
+        tick: @escaping () -> (SpaceCursorTracker.Move?, SpaceCursorTracker),
+        apply: @escaping (SpaceCursorTracker.Move) -> Void
+    ) {
+        stop()
+        opening.prepare()
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            let (move, tracker) = tick()
+            self?.show(tracker)
+            if let move { apply(move) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func show(_ tracker: SpaceCursorTracker) {
+        guard let open = tracker.joystickLean else {
+            if center != nil { center = nil }
+            return
+        }
+        if center != open.center {
+            center = open.center
+            opening.impactOccurred(intensity: 0.7)
+            line.prepare()
+        }
+        if lean != open.lean { lean = open.lean }
+        if lineDirection != tracker.lineDirection {
+            lineDirection = tracker.lineDirection
+            if lineDirection != 0 { line.selectionChanged() }
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        if center != nil { center = nil }
+        lean = .zero
+        lineDirection = 0
+    }
+}
+
+/// A ring floating above the thumb while the space-bar joystick is open:
+/// four arrows, the one in use lit, and a knob that follows the lean.
+struct SpaceJoystickView: View {
+    @ObservedObject var model: SpaceJoystickModel
+    let offsetX: CGFloat
+    let totalWidth: CGFloat
+    let theme: KeyboardTheme
+
+    static let radius: CGFloat = 46
+    /// Gap between the ring and the thumb's contact point, so the thumb
+    /// doesn't hide it.
+    private let fingerClearance: CGFloat = 30
+
+    var body: some View {
+        if let center = model.center {
+            let r = Self.radius
+            let x = min(max(center.x + offsetX, r + 4), totalWidth - r - 4)
+            let y = max(center.y - fingerClearance - r, r + 4)
+            let lean = model.lean
+            let sideways = model.lineDirection == 0 && abs(lean.width) >= SpaceCursorTracker.trackpadDeadZone
+            let reach = r * 0.45
+            let knob = CGSize(
+                width: min(max(lean.width * 0.6, -reach), reach),
+                height: min(max(lean.height * 1.2, -reach), reach)
+            )
+            ZStack {
+                Circle()
+                    .fill(theme.keyBackground)
+                    .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
+                Circle()
+                    .stroke(theme.tapColor.opacity(0.75), lineWidth: 2)
+                arrow("arrowtriangle.up.fill", lit: model.lineDirection < 0)
+                    .offset(y: -r * 0.66)
+                arrow("arrowtriangle.down.fill", lit: model.lineDirection > 0)
+                    .offset(y: r * 0.66)
+                arrow("arrowtriangle.left.fill", lit: sideways && lean.width < 0)
+                    .offset(x: -r * 0.66)
+                arrow("arrowtriangle.right.fill", lit: sideways && lean.width > 0)
+                    .offset(x: r * 0.66)
+                Circle()
+                    .fill(theme.tapColor.opacity(0.85))
+                    .frame(width: r * 0.5, height: r * 0.5)
+                    .offset(knob)
+            }
+            .frame(width: r * 2, height: r * 2)
+            .offset(x: x - r, y: y - r)
+            .transition(.opacity)
+        }
+    }
+
+    private func arrow(_ name: String, lit: Bool) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(lit ? theme.tapColor : theme.swipeColor.opacity(0.7))
+            .scaleEffect(lit ? 1.35 : 1)
+    }
+}
+
 struct HoldPickerView: View {
     let picker: HoldPicker
     let fingerX: CGFloat
