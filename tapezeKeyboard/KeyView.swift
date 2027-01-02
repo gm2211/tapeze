@@ -1,5 +1,122 @@
 import SwiftUI
 
+// MARK: - Key label font
+
+/// The typefaces offered for key labels. The four system designs carry every
+/// weight; the others are fonts every iPhone ships with, picked by face name
+/// for the weight nearest the one asked for.
+enum KeyTypeface: String, CaseIterable, Identifiable {
+    case rounded, standard, serif, mono, avenir, futura, typewriter, chalkboard
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .rounded: return "Rounded"
+        case .standard: return "Classic"
+        case .serif: return "Serif"
+        case .mono: return "Mono"
+        case .avenir: return "Avenir"
+        case .futura: return "Futura"
+        case .typewriter: return "Typewriter"
+        case .chalkboard: return "Chalk"
+        }
+    }
+
+    fileprivate var systemDesign: Font.Design? {
+        switch self {
+        case .rounded: return .rounded
+        case .standard: return .default
+        case .serif: return .serif
+        case .mono: return .monospaced
+        default: return nil
+        }
+    }
+
+    /// Faces of a bundled family, lightest first, each with the weight index
+    /// (into `KeyLabelFont.weights`) it stands for.
+    fileprivate var faces: [(index: Int, name: String)] {
+        switch self {
+        case .avenir:
+            return [(0, "AvenirNext-UltraLight"), (3, "AvenirNext-Regular"), (4, "AvenirNext-Medium"),
+                    (5, "AvenirNext-DemiBold"), (6, "AvenirNext-Bold"), (7, "AvenirNext-Heavy")]
+        case .futura:
+            return [(4, "Futura-Medium"), (6, "Futura-Bold")]
+        case .typewriter:
+            return [(2, "AmericanTypewriter-Light"), (3, "AmericanTypewriter"),
+                    (5, "AmericanTypewriter-Semibold"), (6, "AmericanTypewriter-Bold")]
+        case .chalkboard:
+            return [(2, "ChalkboardSE-Light"), (3, "ChalkboardSE-Regular"), (6, "ChalkboardSE-Bold")]
+        default:
+            return []
+        }
+    }
+}
+
+/// How key labels are drawn: a typeface, a weight shift applied to every
+/// label (taps stay heavier than swipes), and a size scale.
+struct KeyLabelFont: Equatable {
+    static let weights: [Font.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+    /// The weight choices offered for the tap labels, which are bold by default.
+    struct WeightChoice: Identifiable {
+        let name: String
+        let shift: Int
+        var id: Int { shift }
+    }
+    static let weightChoices: [WeightChoice] = [
+        .init(name: "Light", shift: -4), .init(name: "Regular", shift: -3), .init(name: "Medium", shift: -2),
+        .init(name: "Semi", shift: -1), .init(name: "Bold", shift: 0), .init(name: "Heavy", shift: 1)
+    ]
+    static let scaleRange: ClosedRange<Double> = 0.8...1.25
+    static let standard = KeyLabelFont()
+
+    var typeface: KeyTypeface = .rounded
+    var weightShift: Int = 0
+    var scale: CGFloat = 1
+
+    func font(size: CGFloat, weight: Font.Weight, scales: Bool = true) -> Font {
+        let base = Self.weights.firstIndex(of: weight) ?? 4
+        // Never thinner than light, so swipe labels stay readable.
+        let index = min(max(base + weightShift, 2), Self.weights.count - 1)
+        let pointSize = scales ? size * scale : size
+        if let design = typeface.systemDesign {
+            return .system(size: pointSize, weight: Self.weights[index], design: design)
+        }
+        let face = typeface.faces.min { abs($0.index - index) < abs($1.index - index) }
+        guard let face else { return .system(size: pointSize, weight: Self.weights[index], design: .rounded) }
+        return .custom(face.name, fixedSize: pointSize)
+    }
+}
+
+private struct KeyLabelFontKey: EnvironmentKey {
+    static let defaultValue = KeyLabelFont.standard
+}
+
+extension EnvironmentValues {
+    var keyLabelFont: KeyLabelFont {
+        get { self[KeyLabelFontKey.self] }
+        set { self[KeyLabelFontKey.self] = newValue }
+    }
+}
+
+private struct KeyLabelFontModifier: ViewModifier {
+    @Environment(\.keyLabelFont) private var keyLabelFont
+    let size: CGFloat
+    let weight: Font.Weight
+    let scales: Bool
+
+    func body(content: Content) -> some View {
+        content.font(keyLabelFont.font(size: size, weight: weight, scales: scales))
+    }
+}
+
+extension View {
+    /// Sets a key label's font from the user's typeface, weight and size.
+    func keyFont(size: CGFloat, weight: Font.Weight, scales: Bool = true) -> some View {
+        modifier(KeyLabelFontModifier(size: size, weight: weight, scales: scales))
+    }
+}
+
 // MARK: - Theme
 
 struct KeyboardTheme: Identifiable {
@@ -348,7 +465,7 @@ struct LatticeFillerDiamondView: View {
     }
 }
 
-private struct KeySurface: View {
+struct KeySurface: View {
     let role: KeySurfaceRole
     let isActive: Bool
     let theme: KeyboardTheme
@@ -724,7 +841,7 @@ struct CharacterKeyView: View {
                 ZStack {
                     if showCenter {
                         Text(displayText(config.tap))
-                            .font(.system(size: centerFontSize(geo), weight: .bold, design: .rounded))
+                            .keyFont(size: centerFontSize(geo), weight: .bold)
                             .foregroundColor(theme.tapColor)
                             .labelDepth(for: theme)
                             .offset(x: labelHorizontalShift)
@@ -734,7 +851,7 @@ struct CharacterKeyView: View {
                         ForEach(symbolOverlayDirections, id: \.self) { dir in
                             if let char = displayedSymbolOverlayLabels[dir] {
                                 Text(char)
-                                    .font(.system(size: symbolOverlayFontSize(geo), weight: .medium, design: .rounded))
+                                    .keyFont(size: symbolOverlayFontSize(geo), weight: .medium)
                                     .foregroundColor(theme.swipeColor.opacity(0.62))
                                     .labelDepth(for: theme)
                                     .lineLimit(1)
@@ -752,7 +869,7 @@ struct CharacterKeyView: View {
                         ForEach(swipeLabelDirections, id: \.self) { dir in
                             if let char = displayedSwipeLabels[dir] {
                                 Text(displayText(char))
-                                    .font(.system(size: swipeFontSize(geo), weight: .medium, design: .rounded))
+                                    .keyFont(size: swipeFontSize(geo), weight: .medium)
                                     .foregroundColor(theme.swipeColor)
                                     .labelDepth(for: theme)
                                     .lineLimit(1)
@@ -801,7 +918,9 @@ struct CharacterKeyView: View {
     }
 
     private func swipeFontSize(_ geo: GeometryProxy) -> CGFloat {
-        min(geo.size.width, geo.size.height) * 0.20
+        // 0.20 drew the secondary letters at half the primary's size, loud
+        // enough to compete with it. MessagEase keeps them near 0.17.
+        min(geo.size.width, geo.size.height) * 0.17
     }
 
     private func symbolOverlayFontSize(_ geo: GeometryProxy) -> CGFloat {
@@ -809,7 +928,7 @@ struct CharacterKeyView: View {
     }
 
     private func swipeLabelSize(_ geo: GeometryProxy) -> CGFloat {
-        min(geo.size.width, geo.size.height) * 0.26
+        min(geo.size.width, geo.size.height) * 0.22
     }
 
     private func symbolOverlayLabelSize(_ geo: GeometryProxy) -> CGFloat {
@@ -817,58 +936,28 @@ struct CharacterKeyView: View {
     }
 
     private func positionForDirection(_ dir: SwipeDirection, in size: CGSize) -> CGPoint {
-        // Equal insets on every side keep the satellite labels in a ring that
-        // is concentric with the center character (most visible on "o").
-        let xInset: CGFloat = 0.28
-        let topInset: CGFloat = 0.28
-        let bottomInset: CGFloat = 0.28
-        let xPositions: [CGFloat] = [xInset, 0.5, 1.0 - xInset]
-        let yPositions: [CGFloat] = [topInset, 0.5, 1.0 - bottomInset]
-
-        let col: Int
-        let row: Int
-
-        switch dir {
-        case .topLeft:     col = 0; row = 0
-        case .top:         col = 1; row = 0
-        case .topRight:    col = 2; row = 0
-        case .left:        col = 0; row = 1
-        case .right:       col = 2; row = 1
-        case .bottomLeft:  col = 0; row = 2
-        case .bottom:      col = 1; row = 2
-        case .bottomRight: col = 2; row = 2
-        }
-
-        return CGPoint(
-            x: xPositions[col] * size.width,
-            y: yPositions[row] * size.height
-        )
+        Self.labelPosition(for: dir, in: size)
     }
 
     private func symbolOverlayPositionForDirection(_ dir: SwipeDirection, in size: CGSize) -> CGPoint {
-        let xInset: CGFloat = 0.28
-        let topInset: CGFloat = 0.28
-        let bottomInset: CGFloat = 0.28
-        let xPositions: [CGFloat] = [xInset, 0.5, 1.0 - xInset]
-        let yPositions: [CGFloat] = [topInset, 0.5, 1.0 - bottomInset]
+        Self.labelPosition(for: dir, in: size)
+    }
 
-        let col: Int
-        let row: Int
-
-        switch dir {
-        case .topLeft:     col = 0; row = 0
-        case .top:         col = 1; row = 0
-        case .topRight:    col = 2; row = 0
-        case .left:        col = 0; row = 1
-        case .right:       col = 2; row = 1
-        case .bottomLeft:  col = 0; row = 2
-        case .bottom:      col = 1; row = 2
-        case .bottomRight: col = 2; row = 2
-        }
+    /// Satellite labels sit out by the key's edges, the way MessagEase draws
+    /// them, so they frame the primary letter instead of crowding it. At the
+    /// old 0.22 offset the ring around "o" touched the glyph itself.
+    /// Edge labels go further out than corner ones: the corners of inner keys
+    /// are cut away for the command diamonds, and a corner label at the same
+    /// offset would sit on that cut.
+    static func labelPosition(for dir: SwipeDirection, in size: CGSize) -> CGPoint {
+        let edgeOffset: CGFloat = 0.34
+        let cornerOffset: CGFloat = 0.28
+        let isCorner = dir.colOffset != 0 && dir.rowOffset != 0
+        let offset = isCorner ? cornerOffset : edgeOffset
 
         return CGPoint(
-            x: xPositions[col] * size.width,
-            y: yPositions[row] * size.height
+            x: (0.5 + CGFloat(dir.colOffset) * offset) * size.width,
+            y: (0.5 + CGFloat(dir.rowOffset) * offset) * size.height
         )
     }
 }
@@ -918,8 +1007,19 @@ struct DiamondCommandKeyView: View {
                 .commandLabelDepth(for: theme)
 
         case .enter:
-            Image(systemName: "return")
+            Image(systemName: "return.left")
                 .font(.system(size: size.height * 0.34))
+                .foregroundColor(theme.specialTextColor)
+                .commandLabelDepth(for: theme)
+
+        case .dictation:
+            DictationMicBadge(size: size, scale: 0.62, isActive: isActive, theme: theme)
+
+        case .tab, .clipboard, .backspace:
+            // Diamonds the layout editor assigned one of these actions.
+            Image(systemName: config.specialAction == .tab ? "arrow.right.to.line"
+                  : config.specialAction == .clipboard ? "doc.on.clipboard" : "delete.left")
+                .font(.system(size: size.height * 0.30))
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
 
@@ -931,18 +1031,43 @@ struct DiamondCommandKeyView: View {
 
         case .toggleLayer:
             Text(config.displayLabel ?? "")
-                .font(.system(size: size.height * 0.28, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.28, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
                 .minimumScaleFactor(0.65)
                 .lineLimit(1)
 
+        case nil:
+            // A diamond the layout editor set to type a character.
+            Text(config.tap)
+                .keyFont(size: size.height * 0.34, weight: .semibold)
+                .foregroundColor(theme.tapColor)
+                .commandLabelDepth(for: theme)
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+
         default:
             Text(config.displayLabel ?? config.tap)
-                .font(.system(size: size.height * 0.26, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.26, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
         }
+    }
+}
+
+/// The mic key's face: a thin mic, sized like the other diamond icons.
+private struct DictationMicBadge: View {
+    let size: CGSize
+    /// Kept for call sites; the icon follows the same 0.34 ratio as globe/shift.
+    let scale: CGFloat
+    let isActive: Bool
+    let theme: KeyboardTheme
+
+    var body: some View {
+        Image(systemName: "mic")
+            .font(.system(size: size.height * (scale > 0.7 ? 0.4 : 0.34), weight: .regular))
+            .foregroundColor(theme.specialTextColor)
+            .commandLabelDepth(for: theme)
     }
 }
 
@@ -1042,20 +1167,23 @@ struct CommandKeyView: View {
                 .commandLabelDepth(for: theme)
 
         case .enter:
-            Image(systemName: "return")
+            Image(systemName: "return.left")
                 .font(.system(size: size.height * 0.4))
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
 
+        case .dictation:
+            DictationMicBadge(size: size, scale: 0.72, isActive: isActive, theme: theme)
+
         case .toggleLayer:
             Text(config.displayLabel ?? "")
-                .font(.system(size: size.height * 0.35, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.35, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
 
         default:
             Text(config.displayLabel ?? config.tap)
-                .font(.system(size: size.height * 0.3, weight: .medium, design: .rounded))
+                .keyFont(size: size.height * 0.3, weight: .medium)
                 .foregroundColor(theme.specialTextColor)
                 .commandLabelDepth(for: theme)
         }
@@ -1255,26 +1383,10 @@ struct BottomNumberKeyView: View {
                 KeySurface(role: .character, isActive: isActive, theme: theme, cornerRadius: cornerRadius)
 
                 Text(config.tap)
-                    .font(.system(size: min(geo.size.width, geo.size.height) * 0.4, weight: .bold, design: .rounded))
+                    .keyFont(size: min(geo.size.width, geo.size.height) * 0.4, weight: .bold)
                     .foregroundColor(theme.tapColor)
                     .labelDepth(for: theme)
             }
         }
-    }
-}
-
-// MARK: - Overlay Indicators
-
-struct ShiftIndicatorView: View {
-    let isShifted: Bool
-    let isCapsLocked: Bool
-    let theme: KeyboardTheme
-
-    var body: some View {
-        let symbolName = isCapsLocked ? "capslock.fill" : (isShifted ? "shift.fill" : "shift")
-        Image(systemName: symbolName)
-            .font(.system(size: 12))
-            .foregroundColor(theme.tapColor)
-            .labelDepth(for: theme)
     }
 }
