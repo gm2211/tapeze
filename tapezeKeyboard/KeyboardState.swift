@@ -820,6 +820,27 @@ class KeyboardState: ObservableObject {
         }
     }
 
+    // MARK: - Keyboard selection
+
+    /// The text the keyboard's own selection holds (see `KeyboardSelection`):
+    /// nil when none is open, empty right after select, and `nil` text when
+    /// it reaches past what the keyboard can read. While it is open the tool
+    /// column offers cut, copy, delete and cancel.
+    struct SelectionPreview: Equatable {
+        var text: String?
+    }
+
+    @Published var selectionPreview: SelectionPreview? = nil
+
+    /// The preview's line over the keys.
+    static func describe(_ preview: SelectionPreview) -> String {
+        guard let text = preview.text else { return "Selected more than the keyboard can see" }
+        if text.isEmpty { return "Move the cursor to select" }
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+        let shown = flat.count > 36 ? "\(flat.prefix(16))…\(flat.suffix(16))" : flat
+        return "“\(shown)” · \(text.count) \(text.count == 1 ? "character" : "characters")"
+    }
+
     // MARK: - Tool column
 
     /// Emoji the tool column shows, most-picked first. Re-ranked only when

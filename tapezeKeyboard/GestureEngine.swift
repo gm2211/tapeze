@@ -1084,17 +1084,41 @@ class GestureEngine {
 ///   the finger has been down for `trackpadDelay`, the cursor follows it one
 ///   character per `trackpadStep` points.
 ///
+/// - A hold that stays still for `trackpadDelay` opens the joystick. Side to
+///   side it works like the trackpad; leaning up or down past
+///   `lineDeadZone` moves a line at once, then repeats while the thumb stays
+///   out there, faster the further it leans. The keyboard shows a ring above
+///   the thumb while it is open.
+///
 /// A stroke that heads mostly upward is vetoed and left to `GestureEngine`,
-/// so swipe up (symbols) and swipe up and back (key labels) keep working.
+/// so swipe up (symbols) and swipe up and back (key labels) keep working. A
+/// joystick is never vetoed: the finger was still when it opened.
 struct SpaceCursorTracker {
     enum Mode: Equatable {
-        case undecided, trackpad, word, vetoed
+        case undecided, trackpad, joystick, word, vetoed
     }
 
     enum Move: Equatable {
         case characters(Int)
         case words(Int)
+        /// Lines up (negative) or down (positive).
+        case lines(Int)
     }
+
+    /// Travel a hold may have and still open the joystick: a resting thumb
+    /// creeps a few points, a slow drag is already past this.
+    static let joystickStillness: CGFloat = 8
+    /// Lean up or down that moves a line, and the band side-to-side
+    /// scrubbing stays inside.
+    static let lineDeadZone: CGFloat = 18
+    /// The least lean down that counts, when the thumb rests near the
+    /// bottom edge of the keyboard and can't reach `lineDeadZone` below.
+    static let minimumDownReach: CGFloat = 8
+    /// Time between repeated lines at the dead zone and at full lean.
+    static let lineRepeatSlow: TimeInterval = 0.40
+    static let lineRepeatFast: TimeInterval = 0.10
+    /// Lean past the dead zone at which lines repeat fastest.
+    static let lineFullSpeedLean: CGFloat = 40
 
     /// How long the finger must be down before horizontal motion drives the
     /// cursor directly. Flicks and quick scrubs finish their first leg well
@@ -1138,10 +1162,30 @@ struct SpaceCursorTracker {
     // Trackpad state.
     private var trackpadAnchorX: CGFloat?
     private var trackpadMoved = 0
+    /// Where side-to-side travel is measured from: the touchdown, or where
+    /// the thumb came back into the band after moving lines.
+    private var trackpadOriginX: CGFloat = 0
 
-    var isActive: Bool { mode == .trackpad || mode == .word }
+    // Joystick state.
+    private var last: CGPoint = .zero
+    private var travel: CGFloat = 0
+    private var roomBelow: CGFloat = .infinity
+    /// -1 while leaning up, 1 down, 0 inside the band.
+    private(set) var lineDirection = 0
+    private var nextLineTime: TimeInterval = 0
 
-    mutating func begin(at point: CGPoint, time: TimeInterval) {
+    var isActive: Bool { mode == .trackpad || mode == .word || mode == .joystick }
+
+    /// Where the joystick opened and how far the thumb leans from there,
+    /// for drawing it; nil while it is closed.
+    var joystickLean: (center: CGPoint, lean: CGSize)? {
+        guard mode == .joystick else { return nil }
+        return (start, CGSize(width: last.x - start.x, height: last.y - start.y))
+    }
+
+    /// `roomBelow` is how far the keyboard reaches under the touchdown, so a
+    /// thumb resting low can still lean down.
+    mutating func begin(at point: CGPoint, time: TimeInterval, roomBelow: CGFloat = .infinity) {
         self = SpaceCursorTracker()
         start = point
         startTime = time
@@ -1149,6 +1193,27 @@ struct SpaceCursorTracker {
         minX = point.x
         maxX = point.x
         minY = point.y
+        last = point
+        trackpadOriginX = point.x
+        self.roomBelow = roomBelow
+    }
+
+    /// Called on a timer while the finger is down, since a thumb held still
+    /// sends no samples: opens the joystick once the hold is long enough and
+    /// repeats lines while it leans. Returns the move it causes, if any.
+    mutating func tick(time: TimeInterval) -> Move? {
+        guard !points.isEmpty else { return nil }
+        switch mode {
+        case .undecided:
+            if time - startTime >= Self.trackpadDelay, travel <= Self.joystickStillness {
+                mode = .joystick
+            }
+            return nil
+        case .joystick:
+            return repeatLine(time: time)
+        default:
+            return nil
+        }
     }
 
     /// Feeds one finger sample and returns the cursor move it causes, if any.
@@ -1158,6 +1223,12 @@ struct SpaceCursorTracker {
         minX = min(minX, point.x)
         maxX = max(maxX, point.x)
         minY = min(minY, point.y)
+        last = point
+        travel = max(travel, hypot(point.x - start.x, point.y - start.y))
+
+        if mode == .joystick {
+            return joystick(point, time: time)
+        }
 
         if !didMoveCursor, mode != .word {
             let upward = start.y - minY
@@ -1174,11 +1245,17 @@ struct SpaceCursorTracker {
             return trackScrub(point)
         case .trackpad:
             return trackpad(point)
+        case .joystick:
+            return joystick(point, time: time)
         case .undecided:
             if let move = trackScrub(point) {
                 return move
             }
             if time - startTime >= Self.trackpadDelay {
+                if travel <= Self.joystickStillness {
+                    mode = .joystick
+                    return joystick(point, time: time)
+                }
                 mode = .trackpad
                 return trackpad(point)
             }
@@ -1186,11 +1263,45 @@ struct SpaceCursorTracker {
         }
     }
 
-    private mutating func trackpad(_ point: CGPoint) -> Move? {
-        let dx = point.x - start.x
+    /// Inside the band it scrubs characters like the trackpad; past it, it
+    /// moves lines.
+    private mutating func joystick(_ point: CGPoint, time: TimeInterval) -> Move? {
+        let dy = point.y - start.y
+        let downReach = max(min(Self.lineDeadZone, roomBelow - 4), Self.minimumDownReach)
+        let direction = dy <= -Self.lineDeadZone ? -1 : (dy >= downReach ? 1 : 0)
+        if direction == 0 {
+            if lineDirection != 0 {
+                // Back in the band: scrub again from here, not from where
+                // the thumb was before it leaned.
+                lineDirection = 0
+                trackpadOriginX = point.x
+                trackpadAnchorX = nil
+                trackpadMoved = 0
+            }
+            return trackpad(point, leadsVertically: false)
+        }
+        if direction != lineDirection {
+            lineDirection = direction
+            nextLineTime = time
+        }
+        return repeatLine(time: time)
+    }
+
+    private mutating func repeatLine(time: TimeInterval) -> Move? {
+        guard lineDirection != 0, time >= nextLineTime else { return nil }
+        let reach = abs(last.y - start.y) - Self.lineDeadZone
+        let speed = min(max(reach / Self.lineFullSpeedLean, 0), 1)
+        nextLineTime = time + Self.lineRepeatSlow - (Self.lineRepeatSlow - Self.lineRepeatFast) * Double(speed)
+        didMoveCursor = true
+        return .lines(lineDirection)
+    }
+
+    private mutating func trackpad(_ point: CGPoint, leadsVertically: Bool = true) -> Move? {
+        let dx = point.x - trackpadOriginX
         if trackpadAnchorX == nil {
             // Horizontal must lead, or a slow swipe up would drag the cursor.
-            guard abs(dx) >= Self.trackpadDeadZone, abs(dx) > start.y - minY else { return nil }
+            guard abs(dx) >= Self.trackpadDeadZone,
+                  !leadsVertically || abs(dx) > start.y - minY else { return nil }
             // Start one step back so crossing the dead zone moves at once.
             trackpadAnchorX = point.x - (dx > 0 ? 1 : -1) * Self.trackpadStep
         }
@@ -1728,5 +1839,110 @@ struct TouchSequencer<Touch: Hashable> {
         startPoint = nil
         travel = 0
         moves = 0
+    }
+}
+
+// MARK: - Moving Up and Down a Line
+
+/// Where ▲ and ▼ put the cursor. iOS lets a keyboard move the cursor only
+/// by characters (counted in UTF-16 units) and read the text around it, so a
+/// line is the text between two line breaks: a paragraph that wraps on screen
+/// is one line here. The cursor keeps its column, or goes to the end of a
+/// shorter line.
+enum LineMotion {
+    struct Plan: Equatable {
+        /// Move the cursor by this many UTF-16 units first.
+        var offset: Int
+        /// When the line the cursor lands on may run past the text iOS
+        /// handed over, read the text again after the first move and go to
+        /// this column (see `columnOffset`).
+        var column: Int?
+    }
+
+    /// One line up (`direction` < 0) or down.
+    static func plan(direction: Int, before: String, after: String) -> Plan {
+        let above = before.split(separator: "\n", omittingEmptySubsequences: false)
+        let current = above.last.map(String.init) ?? ""
+        let column = current.count
+        if direction < 0 {
+            // On the first line: to its start.
+            guard above.count >= 2 else { return Plan(offset: -utf16(current)) }
+            let toPreviousEnd = utf16(current) + 1
+            let previous = String(above[above.count - 2])
+            // Only a line with a break before it too is known to be whole.
+            guard above.count >= 3 else { return Plan(offset: -toPreviousEnd, column: column) }
+            let kept = min(column, previous.count)
+            return Plan(offset: -(toPreviousEnd + utf16(String(previous.dropFirst(kept)))))
+        } else {
+            let below = after.split(separator: "\n", omittingEmptySubsequences: false)
+            let rest = below.first.map(String.init) ?? ""
+            // On the last line: to its end.
+            guard below.count >= 2 else { return Plan(offset: utf16(rest)) }
+            let toNextStart = utf16(rest) + 1
+            guard below.count >= 3 else { return Plan(offset: toNextStart, column: column) }
+            let next = String(below[1])
+            return Plan(offset: toNextStart + utf16(String(next.prefix(min(column, next.count)))))
+        }
+    }
+
+    /// The second step of a plan with a column, read once the cursor sits
+    /// at the end of the line above (`direction` < 0) or the start of the
+    /// line below: the move that reaches `column` on that line.
+    static func columnOffset(direction: Int, column: Int, before: String, after: String) -> Int {
+        if direction < 0 {
+            let line = String(before.split(separator: "\n", omittingEmptySubsequences: false).last ?? "")
+            return -utf16(String(line.dropFirst(min(column, line.count))))
+        }
+        let line = String(after.split(separator: "\n", omittingEmptySubsequences: false).first ?? "")
+        return utf16(String(line.prefix(min(column, line.count))))
+    }
+
+    private static func utf16(_ text: String) -> Int { text.utf16.count }
+}
+
+// MARK: - Selecting From the Keyboard
+
+/// A selection the keyboard keeps itself. iOS gives a keyboard no way to
+/// select text in the app, so select marks where the cursor was (the
+/// anchor), then adds up every move the keyboard makes. The text between the
+/// anchor and the cursor is what copy, cut and delete act on. The app shows
+/// only its cursor, not a highlight.
+struct KeyboardSelection: Equatable {
+    /// UTF-16 units from the anchor to the cursor: positive when the cursor
+    /// is past the anchor.
+    private(set) var moved = 0
+
+    mutating func cursorMoved(by offset: Int) {
+        moved += offset
+    }
+
+    /// The selected text, read from the text around the cursor; nil when it
+    /// reaches past what iOS handed over.
+    func text(before: String, after: String) -> String? {
+        if moved == 0 { return "" }
+        if moved > 0 {
+            return Self.take(moved, from: Array(before.reversed())).map { String($0.reversed()) }
+        }
+        return Self.take(-moved, from: Array(after)).map { String($0) }
+    }
+
+    /// How to remove the selection: move the cursor to its far end by
+    /// `offset`, then delete `deletes` characters backward.
+    func removal(before: String, after: String) -> (offset: Int, deletes: Int)? {
+        guard let text = text(before: before, after: after), !text.isEmpty else { return nil }
+        return (moved > 0 ? 0 : -moved, text.count)
+    }
+
+    /// The first characters of `characters` that add up to `units` UTF-16
+    /// units, or nil when there aren't enough.
+    private static func take(_ units: Int, from characters: [Character]) -> [Character]? {
+        var count = 0
+        var taken: [Character] = []
+        for character in characters {
+            guard count < units else { break }
+            taken.append(character)
+            count += character.utf16.count
+        }
+        return count >= units ? taken : nil
     }
 }
