@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "architecture": {
+    "required": true,
+    "tool": "ael",
+    "requireNegativeControl": true,
+    "allowCoverageRegression": false
+  },
+  "policy": "warn",
+  "testReports": [
+    "reports/gestures.xml",
+    "reports/dictation.xml",
+    "reports/release.xml",
+    "reports/tools.xml"
+  ],
+  "reviewRecords": "openspec/reviews",
+  "gate": {
+    "pushRecords": true
+  },
+  "waivers": {
+    "approvers": [
+      "gm2211"
+    ]
+  }
+}

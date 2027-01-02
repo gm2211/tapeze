@@ -12,6 +12,7 @@ xcrun swiftc -O \
 	"$ROOT_DIR/tapezeKeyboard/GestureEngine.swift" \
 	"$ROOT_DIR/tapezeKeyboard/KeyboardLayout.swift" \
 	"$ROOT_DIR/Tests/GestureEngine/Stubs.swift" \
+	"$ROOT_DIR/Tests/Support/JUnit.swift" \
 	"$ROOT_DIR/Tests/GestureEngine/main.swift"
 
 "$OUT_DIR/gesture-tests"
