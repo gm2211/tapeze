@@ -1,34 +1,6 @@
 {
   "version": 2,
-  "sources": {
-    "Tests/RailRepro/Host/HostApp.swift": "6ad30b72bd1a6e1582489f8a7274bd83c65782784697fb3d4d5117a301263c0d",
-    "Tests/RailRepro/LegacyHost/main.swift": "d572d282fd38f076769b62db822db907bdc1e6cc157552028598e4a66514af12",
-    "Tests/RailRepro/Sources/Driver.swift": "25594cc707d8904263bf19f8bccbaff9c1b5bd0f9949e0389b587b9eb4c0c340",
-    "Tests/RailRepro/Sources/Synth.h": "6ce2ea42af738d8bd7618ca9f793ddcb6d168a68580c13f989bd92c173658a12",
-    "Tests/RailRepro/Sources/Synth.m": "e7d0e80a08302338c34a7637ee884fa7df87b1011d8405937ff3e5e8177ce9fd",
-    "Tests/RailRepro/make-hosts.sh": "1f3786e0bc192c2f0bf35d2527023454ff564ceb9782d16fb04a7939a778f8b0",
-    "Tests/RailRepro/rail.py": "2f2cb372299628e234b41ad9dd9b19259e6b56cdb5b41cbf3e086cdbe747ada2",
-    "scripts/compose-store-screenshots.sh": "50377ab491fe8de5c2cbc1799169522e5eb66e33c81f50b3777805eb58d6f034",
-    "scripts/demo/readme-harness.patch": "57fa027c29717277db7c73a1a0cd9e2d3dbf0388c23308279a13eeffb79b3cbb",
-    "scripts/demo/store-shot-harness-v3.patch": "e8c8883e623815b1c949c1648890daebb51a163c71e2fe19ae2fc6ba88e0e814",
-    "scripts/demo/store-shot-harness.patch": "7b37ca45667f62ddb1e9e2be2e0455bbe9204766d27a22a8f1d143b9fc0d51a7",
-    "scripts/export-readme-demo.sh": "ee87ddf68efeefb46ec353094fe8495a696bc616bc3db25f8496a17c40940f1d",
-    "scripts/store-shots/make.js": "da373205a8205e608b4ee7ef319ba5fe28ddaead0dbb0599c7c7488d36601f24",
-    "tapeze/ContentView.swift": "dc774f41d3d49936bdf1daa0e402962c5b1c775165b123d11671475a9fc6f2e8",
-    "tapeze/DictationView.swift": "38deca7ad3d0484fd7757b876571b81e6b26706e6152f5e35b94fbcbe5e4b9ca",
-    "tapeze/Info.plist": "8b61b7d569f0e911f3e761005a25fae80c589ddc5ea204a91e9385de3ee3a1c5",
-    "tapeze/PrivacyInfo.xcprivacy": "d4b0b3a3496c6b2da88472142b612ea3fa1f0f68c65ac4d29c727ee28e890e03",
-    "tapeze/tapeze.entitlements": "29075cf174b2d2a7860f8bd476b33e665b2eb76846c0410dd14e49292ae7f7b9",
-    "tapeze/tapezeApp.swift": "d421c93cc96e5e0822b546acfaf90d8cf8b68bbec9b672027d11b098f02f7a4c",
-    "tapezeKeyboard/DictationBridge.swift": "9b52814d801c2499449daf9c99ff232e8a760796a09272bde77fd643e0c01e73",
-    "tapezeKeyboard/DictationOverlayView.swift": "2c0a3021583d1bb63b9e782a9d933ce9d629ca4d44ef0c6c8e4264ebb69cc921",
-    "tapezeKeyboard/DictationText.swift": "a9ab314259ef94a252dc3cf377731d088a85c7a911e6928aff8177e89861253e",
-    "tapezeKeyboard/InKeyboardDictation.swift": "cd5287132039486d5ce4fef339e346636876f7e9829ebcde3ef1327a1ed885ac",
-    "tapezeKeyboard/Info.plist": "367cc09127ffbbaea15419434357b78ca83a64f425bd6c44956a17f97a9df5dd",
-    "tapezeKeyboard/KeyView.swift": "d0b0290582ab51747aeb3aeb9991763cf1d459b4ec9ae76279c4c0afaae29bfd",
-    "tapezeKeyboard/PrivacyInfo.xcprivacy": "d4b0b3a3496c6b2da88472142b612ea3fa1f0f68c65ac4d29c727ee28e890e03",
-    "tapezeKeyboard/TouchProbe.swift": "e0073f67147fe791d3aaafe156a1c4d9e4893a3cc79928ff7c24c13b474647c5",
-    "tapezeKeyboard/tapezeKeyboard.entitlements": "29075cf174b2d2a7860f8bd476b33e665b2eb76846c0410dd14e49292ae7f7b9"
-  },
-  "findings": {}
+  "sources": {},
+  "findings": {},
+  "architecture": {}
 }

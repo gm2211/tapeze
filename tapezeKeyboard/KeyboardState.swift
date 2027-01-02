@@ -785,20 +785,22 @@ class KeyboardState: ObservableObject {
     }
 
     func toggleShift() {
-        if isCapsLocked {
-            isCapsLocked = false
-            isShifted = false
-        } else if isShifted && isShiftAutomatic {
-            // Dismissing a capital the keyboard offered by itself. Turning it
-            // into caps lock here would punish the common "no, lowercase"
-            // correction at the start of a sentence.
-            isShifted = false
-        } else if isShifted {
-            isCapsLocked = true
+        updateShift { $0.toggle() }
+    }
+
+    /// Applies a shift rule from ShiftLogic, publishing only what changed.
+    private func updateShift(_ change: (inout ShiftLogic) -> Void) {
+        var shift = ShiftLogic(isShifted: isShifted, isCapsLocked: isCapsLocked, isAutomatic: isShiftAutomatic)
+        change(&shift)
+        // Order the writes so an observer never sees caps lock without shift.
+        if shift.isCapsLocked {
+            if isShifted != shift.isShifted { isShifted = shift.isShifted }
+            if isCapsLocked != shift.isCapsLocked { isCapsLocked = shift.isCapsLocked }
         } else {
-            isShifted = true
+            if isCapsLocked != shift.isCapsLocked { isCapsLocked = shift.isCapsLocked }
+            if isShifted != shift.isShifted { isShifted = shift.isShifted }
         }
-        isShiftAutomatic = false
+        isShiftAutomatic = shift.isAutomatic
     }
 
     // MARK: - Notices
@@ -938,10 +940,7 @@ class KeyboardState: ObservableObject {
         // Auto-unshift after typing (unless caps locked). The controller
         // re-evaluates autocapitalization right after this, so a capital that
         // is still due — the first letter of the next sentence — comes back.
-        if isShifted && !isCapsLocked {
-            isShifted = false
-        }
-        isShiftAutomatic = false
+        updateShift { $0.characterInserted() }
     }
 
     // MARK: - Autocapitalization
@@ -950,17 +949,10 @@ class KeyboardState: ObservableObject {
     /// `context` is the document context the input proxy reports; nil means the
     /// host gave us nothing, which for `.sentences` reads as an empty document.
     func updateAutocapitalization(before context: String?) {
-        guard !isCapsLocked else { return }
-
-        // A shift the user pressed is a deliberate choice for the next
-        // character. Leave it alone until that character is typed.
-        guard !(isShifted && !isShiftAutomatic) else { return }
-
-        let shouldShift = Self.shouldAutocapitalize(context ?? "", mode: autocapitalizationMode)
-        if isShifted != shouldShift {
-            isShifted = shouldShift
-        }
-        isShiftAutomatic = shouldShift
+        // Caps lock and a shift the user pressed are left alone until the
+        // next character is typed (see ShiftLogic.autocapitalize).
+        let mode = autocapitalizationMode
+        updateShift { $0.autocapitalize { Self.shouldAutocapitalize(context ?? "", mode: mode) } }
     }
 
     static func shouldAutocapitalize(_ context: String, mode: AutocapitalizationMode) -> Bool {

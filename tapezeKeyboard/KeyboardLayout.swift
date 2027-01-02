@@ -1899,6 +1899,53 @@ struct EmojiSearchLayout: Equatable {
     }
 }
 
+// MARK: - Shift
+
+/// Shift and caps lock as plain values, so the native gesture suite and the
+/// Quint model in formal/ShiftState.qnt can check the rules KeyboardState
+/// applies. `isAutomatic` is true while the shift was raised by
+/// autocapitalization rather than by the user.
+struct ShiftLogic: Equatable {
+    var isShifted = false
+    var isCapsLocked = false
+    var isAutomatic = false
+
+    /// A shift tap: off → shift → caps lock → off. An automatic shift is
+    /// dismissed instead of locked: turning it into caps lock would punish the
+    /// common "no, lowercase" correction at the start of a sentence.
+    mutating func toggle() {
+        if isCapsLocked {
+            isCapsLocked = false
+            isShifted = false
+        } else if isShifted && isAutomatic {
+            isShifted = false
+        } else if isShifted {
+            isCapsLocked = true
+        } else {
+            isShifted = true
+        }
+        isAutomatic = false
+    }
+
+    /// A character was typed: a one-shot shift ends, caps lock stays.
+    mutating func characterInserted() {
+        if isShifted && !isCapsLocked {
+            isShifted = false
+        }
+        isAutomatic = false
+    }
+
+    /// Autocapitalization asks for `shouldShift`. Caps lock and a shift the
+    /// user pressed are deliberate choices and are left alone.
+    mutating func autocapitalize(_ shouldShift: () -> Bool) {
+        guard !isCapsLocked else { return }
+        guard !(isShifted && !isAutomatic) else { return }
+        let shift = shouldShift()
+        isShifted = shift
+        isAutomatic = shift
+    }
+}
+
 // MARK: - Edit History
 
 /// Undo and redo for what this keyboard typed or deleted. iOS gives keyboards

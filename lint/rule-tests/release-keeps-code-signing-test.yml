@@ -1,0 +1,10 @@
+id: release-keeps-code-signing
+valid:
+  - 'xcodebuild archive -scheme tapeze -archivePath "$ARCHIVE_PATH"'
+  - 'xcodebuild archive CODE_SIGNING_ALLOWED=YES'
+  - '# never archive with CODE_SIGNING_ALLOWED=NO'
+invalid:
+  - 'xcodebuild archive -scheme tapeze CODE_SIGNING_ALLOWED=NO'
+  - 'CODE_SIGNING_ALLOWED=NO xcodebuild archive'
+  - 'args=(archive CODE_SIGNING_ALLOWED=NO)'
+  - 'xcodebuild archive "CODE_SIGNING_ALLOWED=NO"'

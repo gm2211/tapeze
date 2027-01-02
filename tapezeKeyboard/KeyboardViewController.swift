@@ -838,10 +838,10 @@ class KeyboardViewController: UIInputViewController {
         ].joined(separator: "  ")
     }
 
-    /// Touches are read by a plain UIKit view pinned over the whole input
-    /// view, so its frame always matches what is on screen. A view placed by
-    /// SwiftUI could keep an old frame and touch handler after a resize while
-    /// the keys were redrawn at the new size.
+    // Touches are read by a plain UIKit view pinned over the whole input
+    // view, so its frame always matches what is on screen. A view placed by
+    // SwiftUI could keep an old frame and touch handler after a resize while
+    // the keys were redrawn at the new size.
     // MARK: - Screen beside the input view
 
     /// Touch views over the strips of window beside the input view (left,

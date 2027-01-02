@@ -1,0 +1,28 @@
+id: app-group-suite-constant
+language: swift
+severity: error
+message: 'Requirement "Shared settings use the app group": pass KeyboardState.appGroupSuiteName, not a string literal, to UserDefaults(suiteName:).'
+note: A typo in the literal silently breaks settings sharing between the app and the keyboard.
+files:
+  - tapeze/**/*.swift
+  - tapezeKeyboard/**/*.swift
+rule:
+  kind: call_expression
+  all:
+    - has:
+        regex: '^(Foundation\.)?UserDefaults(\.init)?$'
+    - has:
+        kind: call_suffix
+        has:
+          kind: value_arguments
+          has:
+            kind: value_argument
+            all:
+              - has:
+                  kind: value_argument_label
+                  regex: '^suiteName$'
+              - has:
+                  any:
+                    - kind: line_string_literal
+                    - kind: multi_line_string_literal
+                    - kind: raw_string_literal

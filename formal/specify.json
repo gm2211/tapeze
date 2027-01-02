@@ -4,9 +4,13 @@
     "required": true,
     "tool": "ael",
     "requireNegativeControl": true,
-    "allowCoverageRegression": false
+    "allowCoverageRegression": false,
+    "waiver": {
+      "reason": "AEL 0.3.0 does not parse Swift or Objective-C. The app and keyboard extension are Swift; their boundaries are checked by the ast-grep rules in lint/rules and by the Xcode targets in project.yml.",
+      "reviewedBy": "pending: gm2211"
+    }
   },
-  "policy": "warn",
+  "policy": "strict",
   "testReports": [
     "reports/gestures.xml",
     "reports/dictation.xml",
@@ -14,6 +18,12 @@
     "reports/tools.xml"
   ],
   "reviewRecords": "openspec/reviews",
+  "linters": {
+    "required": true
+  },
+  "ratchet": {
+    "floor": "strict"
+  },
   "gate": {
     "pushRecords": true
   },

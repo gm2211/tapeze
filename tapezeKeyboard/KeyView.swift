@@ -1304,7 +1304,7 @@ struct SpaceBarView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        GeometryReader { _ in
             SpaceFangSurface(isActive: isActive, theme: theme, cornerRadius: cornerRadius, fangCenters: fangCenters)
         }
     }

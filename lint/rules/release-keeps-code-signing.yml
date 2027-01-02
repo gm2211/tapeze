@@ -1,0 +1,15 @@
+id: release-keeps-code-signing
+language: bash
+severity: error
+message: 'Requirement "Refuse to ship without the app group entitlement": release scripts never turn code signing off.'
+note: An archive built with CODE_SIGNING_ALLOWED=NO exports fine but its bundles lack the app group entitlement, so the keyboard cannot read the app's settings (build 47).
+files:
+  - scripts/**/*.sh
+rule:
+  any:
+    - kind: word
+      regex: '^CODE_SIGNING_ALLOWED=(NO|no|0|false)$'
+    - kind: variable_assignment
+      regex: '^CODE_SIGNING_ALLOWED=(NO|no|0|false)$'
+    - kind: string
+      regex: 'CODE_SIGNING_ALLOWED=(NO|no|0|false)'

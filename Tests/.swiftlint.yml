@@ -1,0 +1,9 @@
+# Extra allowances for the hand-rolled test drivers, merged with the root config.
+disabled_rules:
+  # Test-only: a crash is how a driver reports broken fixtures.
+  - force_cast
+  - force_try
+  # Style only, in the existing drivers.
+  - for_where
+  - switch_case_alignment
+  - vertical_whitespace

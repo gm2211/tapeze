@@ -1,0 +1,15 @@
+id: platform-free-typing-core
+language: swift
+severity: error
+message: 'Requirement "Platform-free typing core": this file may import only Foundation and CoreGraphics.'
+note: >-
+  scripts/test-gestures.sh and scripts/test-dictation.sh compile it on macOS
+  without UIKit.
+files:
+  - tapezeKeyboard/GestureEngine.swift
+  - tapezeKeyboard/KeyboardLayout.swift
+  - tapezeKeyboard/DictationText.swift
+rule:
+  kind: import_declaration
+  not:
+    regex: '^(@\w+\s+)*import\s+((struct|class|enum|protocol|typealias|func|let|var)\s+)?(Foundation|CoreGraphics)(\.\w+)*$'

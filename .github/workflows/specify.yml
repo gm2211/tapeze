@@ -1,5 +1,5 @@
-# Project-owned: started from Specify's managed starter; the formal job may push gate-run records.
-# The native test job writes the JUnit reports the gate reads.
+# Project-owned: started from Specify's managed starter, then given a native
+# test job whose JUnit reports the gate reads, and a lint job.
 name: Specify
 on: [pull_request, push]
 permissions:
@@ -32,6 +32,46 @@ jobs:
             reports/dictation.xml
             reports/release.xml
             reports/tools.xml
+  lint:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install linters
+        run: brew install swiftlint shellcheck ast-grep
+      - name: SwiftLint
+        run: swiftlint lint --strict
+      - name: ShellCheck
+        run: |
+          shellcheck $(git ls-files '*.sh' ':!formal')
+          shellcheck -e SC2337 $(git ls-files 'formal/*.sh')
+      - name: Ruff
+        run: |
+          pipx run ruff==0.17.2 check
+          pipx run ruff==0.17.2 check lint/fixtures/python/offline_ok.py
+          ! pipx run ruff==0.17.2 check lint/fixtures/python/offline_bad.py
+      - name: ESLint
+        run: |
+          npx --yes eslint@10.17.0 scripts eslint.config.mjs
+          npx --yes eslint@10.17.0 lint/fixtures/js/offline-ok.js
+          ! npx --yes eslint@10.17.0 lint/fixtures/js/offline-bad.js
+      - name: clang-tidy
+        run: >-
+          pipx run clang-tidy==23.1.7 --quiet
+          Tests/RailRepro/Sources/Synth.m Tests/RailRepro/Sources/Synth.h --
+          -x objective-c -fobjc-arc -target arm64-apple-ios17.0-simulator
+          -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          -F "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/Library/Frameworks"
+      - name: Project rules (ast-grep)
+        run: |
+          ast-grep test --skip-snapshot-tests
+          ast-grep scan
   formal:
     needs: test
     # contents: write lets the reusable workflow's separate `records` job push
