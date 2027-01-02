@@ -1213,18 +1213,27 @@ enum ClipboardPaste: Equatable {
 /// What the scrolling column beside the keys holds, top to bottom.
 enum ToolColumnItem: Equatable, Hashable {
     case undo, redo, paste, copy
+    /// Marks where the cursor is, so moving it selects (see
+    /// `KeyboardSelection`).
+    case select
     case emoji(String)
     /// Opens the full emoji picker. Always the last cell.
     case allEmoji
+    /// What the column holds while a selection is open instead.
+    case selectionCut, selectionCopy, selectionDelete, selectionDone
 
     var symbol: String? {
         switch self {
         case .undo: return "arrow.uturn.backward"
         case .redo: return "arrow.uturn.forward"
         case .paste: return "doc.on.clipboard"
-        case .copy: return "doc.on.doc"
+        case .copy, .selectionCopy: return "doc.on.doc"
+        case .select: return "selection.pin.in.out"
         case .allEmoji: return "face.smiling"
         case .emoji: return nil
+        case .selectionCut: return "scissors"
+        case .selectionDelete: return "delete.left"
+        case .selectionDone: return "xmark"
         }
     }
 
@@ -1233,11 +1242,18 @@ enum ToolColumnItem: Equatable, Hashable {
         case .undo: return "undo"
         case .redo: return "redo"
         case .paste: return "paste"
-        case .copy: return "copy"
+        case .copy, .selectionCopy: return "copy"
+        case .select: return "select"
         case .allEmoji: return "all emoji"
         case .emoji: return nil
+        case .selectionCut: return "cut"
+        case .selectionDelete: return "delete"
+        case .selectionDone: return "cancel"
         }
     }
+
+    /// The column while a selection is open.
+    static let selectionItems: [ToolColumnItem] = [.selectionCut, .selectionCopy, .selectionDelete, .selectionDone]
 
     static func items(emoji: [String]) -> [ToolColumnItem] {
         ToolColumnConfig.default.items(recents: emoji)
@@ -1249,7 +1265,7 @@ enum ToolColumnItem: Equatable, Hashable {
 /// so the keyboard can read it.
 struct ToolColumnConfig: Codable, Equatable {
     enum Entry: String, Codable, CaseIterable, Identifiable {
-        case undo, redo, paste, copy, pinnedEmoji, recentEmoji
+        case undo, redo, paste, copy, select, pinnedEmoji, recentEmoji
         var id: String { rawValue }
 
         var title: String {
@@ -1258,6 +1274,7 @@ struct ToolColumnConfig: Codable, Equatable {
             case .redo: return "Redo"
             case .paste: return "Paste"
             case .copy: return "Copy"
+            case .select: return "Select"
             case .pinnedEmoji: return "Pinned emoji"
             case .recentEmoji: return "Most-used emoji"
             }
@@ -1269,6 +1286,7 @@ struct ToolColumnConfig: Codable, Equatable {
             case .redo: return "arrow.uturn.forward"
             case .paste: return "doc.on.clipboard"
             case .copy: return "doc.on.doc"
+            case .select: return "selection.pin.in.out"
             case .pinnedEmoji: return "star"
             case .recentEmoji: return "clock"
             }
@@ -1323,8 +1341,13 @@ struct ToolColumnConfig: Codable, Equatable {
     func normalized() -> ToolColumnConfig {
         var seen = Set<Entry>()
         var slots = self.slots.filter { seen.insert($0.entry).inserted }
-        for entry in Entry.allCases where !seen.contains(entry) {
-            slots.append(Slot(entry: entry, isOn: true))
+        // An entry a newer version added goes where it sits by default,
+        // after the entry before it, not below every emoji.
+        for (index, entry) in Entry.allCases.enumerated() where !seen.contains(entry) {
+            let previous = index > 0 ? Entry.allCases[index - 1] : nil
+            let at = previous.flatMap { p in slots.firstIndex { $0.entry == p } }.map { $0 + 1 } ?? 0
+            slots.insert(Slot(entry: entry, isOn: true), at: at)
+            seen.insert(entry)
         }
         var pinnedSeen = Set<String>()
         let pinned = pinnedEmoji.filter { !$0.isEmpty && pinnedSeen.insert($0).inserted }
@@ -1364,6 +1387,7 @@ struct ToolColumnConfig: Codable, Equatable {
             case .redo: items.append(.redo)
             case .paste: items.append(.paste)
             case .copy: items.append(.copy)
+            case .select: items.append(.select)
             case .pinnedEmoji:
                 items += pinnedEmoji.map { .emoji($0) }
             case .recentEmoji:

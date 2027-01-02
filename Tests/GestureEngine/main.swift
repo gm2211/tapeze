@@ -482,18 +482,18 @@ do {
 print("tool column wheel")
 do {
     let count = ToolColumnItem.items(emoji: EmojiUsage.defaults).count
-    expect("4 tools + 12 emoji + all emoji", "\(count)", "17")
+    expect("5 tools + 12 emoji + all emoji", "\(count)", "18")
     // Default keyboard: 294pt tall, 72pt key rows, 2pt gaps, so a row is 74pt.
     let h: CGFloat = 294, row: CGFloat = 74, gap: CGFloat = 2
     expect("at rest four cells fill the column exactly", "\(4 * row - gap)", "294.0")
     let maxOffset = ToolColumnMetrics.maxOffset(itemCount: count, rowHeight: row, gap: gap, height: h)
-    expect("the end rests on a whole row", "\(maxOffset)", "962.0") // 13 rows down
+    expect("the end rests on a whole row", "\(maxOffset)", "1036.0") // 14 rows down
     expect("top row at rest is undo, beside the a row", "\(ToolColumnMetrics.index(atY: 20, offset: 0, rowHeight: row, itemCount: count) ?? -1)", "0")
     expect("fourth row at rest is copy, beside the space bar", "\(ToolColumnMetrics.index(atY: 250, offset: 0, rowHeight: row, itemCount: count) ?? -1)", "3")
     expect("scrolled one row, the top is redo", "\(ToolColumnMetrics.index(atY: 20, offset: row, rowHeight: row, itemCount: count) ?? -1)", "1")
     expect("slow release snaps to the nearest row", "\(ToolColumnMetrics.resting(offset: 120, velocity: 0, rowHeight: row, maxOffset: maxOffset))", "148.0")
     expect("a flick carries on", "\(ToolColumnMetrics.resting(offset: 74, velocity: 1000, rowHeight: row, maxOffset: maxOffset))", "296.0")
-    expect("a flick never passes the end", "\(ToolColumnMetrics.resting(offset: 800, velocity: 5000, rowHeight: row, maxOffset: maxOffset))", "962.0")
+    expect("a flick never passes the end", "\(ToolColumnMetrics.resting(offset: 800, velocity: 5000, rowHeight: row, maxOffset: maxOffset))", "1036.0")
     expect("pulling above the top gives way slowly", "\(ToolColumnMetrics.dragged(-30, maxOffset: maxOffset))", "-10.0")
 }
 
@@ -557,6 +557,8 @@ do {
             case .redo: return "R"
             case .paste: return "P"
             case .copy: return "C"
+            case .select: return "S"
+            case .selectionCut, .selectionCopy, .selectionDelete, .selectionDone: return "!"
             case .allEmoji: return "*"
             case .emoji(let e): return e
             }
@@ -564,17 +566,20 @@ do {
     }
     var config = ToolColumnConfig.default
     config.recentCount = 3
-    expect("default order, all emoji last", names(config.items(recents: ["😂", "❤️", "👍", "🙏"])), "URPC😂❤️👍*")
+    expect("default order, all emoji last", names(config.items(recents: ["😂", "❤️", "👍", "🙏"])), "URPCS😂❤️👍*")
     config.pinnedEmoji = ["👍", "🍕"]
-    expect("pinned before recents, not repeated", names(config.items(recents: ["😂", "👍", "❤️", "🙏"])), "URPC👍🍕😂❤️🙏*")
-    config.slots.insert(config.slots.remove(at: 5), at: 0) // most-used first
+    expect("pinned before recents, not repeated", names(config.items(recents: ["😂", "👍", "❤️", "🙏"])), "URPCS👍🍕😂❤️🙏*")
+    config.slots.insert(config.slots.remove(at: 6), at: 0) // most-used first
     config.slots[4].isOn = false // copy, fifth after the move
-    expect("reordered, copy hidden", names(config.items(recents: ["😂"])), "😂URP👍🍕*")
+    expect("reordered, copy hidden", names(config.items(recents: ["😂"])), "😂URPS👍🍕*")
     var broken = ToolColumnConfig.default
     broken.slots = [ToolColumnConfig.Slot(entry: .redo, isOn: false), ToolColumnConfig.Slot(entry: .redo, isOn: true)]
     broken.recentCount = 99
     let fixed = broken.normalized()
-    expect("normalize drops duplicates and adds missing entries", fixed.slots.map(\.entry.rawValue).joined(separator: ","), "redo,undo,paste,copy,pinnedEmoji,recentEmoji")
+    expect("normalize drops duplicates and adds missing entries", fixed.slots.map(\.entry.rawValue).joined(separator: ","), "undo,redo,paste,copy,select,pinnedEmoji,recentEmoji")
+    var beforeSelect = ToolColumnConfig.default
+    beforeSelect.slots = [.recentEmoji, .undo, .copy, .redo, .paste, .pinnedEmoji].map { ToolColumnConfig.Slot(entry: $0, isOn: true) }
+    expect("select, new in this version, goes in after copy", beforeSelect.normalized().slots.map(\.entry.rawValue).joined(separator: ","), "recentEmoji,undo,copy,select,redo,paste,pinnedEmoji")
     expect("normalize keeps the count in range", "\(fixed.recentCount)", "24")
 
     // Saved before the hide bar existed: everything else is kept, bar shown.
@@ -691,6 +696,7 @@ do {
             switch tracker.observe(p, time: holdFirst + dt * Double(i + 1)) {
             case .characters(let n): moves.append("c\(n)")
             case .words(let n): moves.append("w\(n)")
+            case .lines(let n): moves.append("l\(n)")
             case nil: break
             }
         }
@@ -761,6 +767,114 @@ do {
     let upBack = play(line(o, CGPoint(x: 204, y: 270), steps: 6) + line(CGPoint(x: 204, y: 270), o, steps: 6).dropFirst(), dt: 0.015)
     expect("swipe up and back is vetoed", "\(upBack.tracker.mode)", "vetoed")
     expect("swipe up and back moves nothing", upBack.moves.joined(separator: ","), "")
+}
+
+print("\nspace bar joystick")
+do {
+    let o = CGPoint(x: 200, y: 330)
+    func describe(_ move: SpaceCursorTracker.Move?) -> String? {
+        switch move {
+        case .characters(let n): return "c\(n)"
+        case .words(let n): return "w\(n)"
+        case .lines(let n): return "l\(n)"
+        case nil: return nil
+        }
+    }
+    /// Holds still for `hold` seconds (ticking), then plays `points` `dt`
+    /// apart with a tick between samples, then rests on the last point for
+    /// `rest` seconds.
+    func joystick(_ points: [CGPoint], hold: TimeInterval = 0.35, dt: TimeInterval = 0.02, rest: TimeInterval = 0, roomBelow: CGFloat = .infinity) -> (moves: [String], tracker: SpaceCursorTracker) {
+        var t = SpaceCursorTracker()
+        t.begin(at: o, time: 0, roomBelow: roomBelow)
+        var moves: [String] = []
+        var time: TimeInterval = 0
+        while time < hold { time += 0.02; if let m = describe(t.tick(time: time)) { moves.append(m) } }
+        for p in points {
+            time += dt
+            if let m = describe(t.observe(p, time: time)) { moves.append(m) }
+            if let m = describe(t.tick(time: time)) { moves.append(m) }
+        }
+        let end = time + rest
+        while time < end { time += 0.02; if let m = describe(t.tick(time: end > time ? time : end)) { moves.append(m) } }
+        return (moves, t)
+    }
+    func path(_ to: CGPoint, steps: Int = 8) -> [CGPoint] {
+        (1...steps).map { i in
+            let f = CGFloat(i) / CGFloat(steps)
+            return CGPoint(x: o.x + (to.x - o.x) * f, y: o.y + (to.y - o.y) * f)
+        }
+    }
+    var still = SpaceCursorTracker()
+    still.begin(at: o, time: 0)
+    _ = still.tick(time: 0.2)
+    expect("the joystick is closed before the hold is long enough", "\(still.mode)", "undecided")
+    _ = still.tick(time: 0.32)
+    expect("a still hold opens the joystick with no sample", "\(still.mode)", "joystick")
+    expect("opening it moves nothing, so lifting still types a space", "\(still.didMoveCursor)", "false")
+
+    let up = joystick(path(CGPoint(x: 202, y: 300)))
+    expect("leaning up moves one line up at once", up.moves.joined(separator: ","), "l-1")
+    expect("a lean up after the hold is never vetoed", "\(up.tracker.mode)", "joystick")
+    let down = joystick(path(CGPoint(x: 199, y: 352)))
+    expect("leaning down moves one line down", down.moves.joined(separator: ","), "l1")
+    let lowThumb = joystick(path(CGPoint(x: 200, y: 341)), roomBelow: 12)
+    expect("a thumb near the bottom edge leans down a little less", lowThumb.moves.joined(separator: ","), "l1")
+
+    let heldUp = joystick(path(CGPoint(x: 200, y: 305)), rest: 1.0)
+    expect("a gentle lean held 1s repeats about every 0.35s", "\(heldUp.moves.count)", "3")
+    let farUp = joystick(path(CGPoint(x: 200, y: 260)), rest: 1.0)
+    expect("a far lean repeats faster", "\(farUp.moves.count >= 8)", "true")
+
+    let side = joystick(path(CGPoint(x: 240, y: 334)))
+    expect("side to side inside the band scrubs characters", "\(side.moves.compactMap { $0.hasPrefix("c") ? Int($0.dropFirst()) : nil }.reduce(0, +))", "3")
+    expect("and moves no lines", "\(side.moves.contains { $0.hasPrefix("l") })", "false")
+
+    let upThenSide = joystick(path(CGPoint(x: 200, y: 300)) + [CGPoint(x: 200, y: 330), CGPoint(x: 205, y: 330), CGPoint(x: 230, y: 330)])
+    expect("back in the band scrubs from where it came back", upThenSide.moves.joined(separator: ","), "l-1,c1")
+
+    var moving = SpaceCursorTracker()
+    moving.begin(at: o, time: 0)
+    for (i, point) in path(CGPoint(x: 260, y: 332), steps: 30).enumerated() {
+        let time = 0.03 * Double(i + 1)
+        _ = moving.tick(time: time)
+        _ = moving.observe(point, time: time)
+    }
+    expect("a slow drag from the start is still the trackpad", "\(moving.mode)", "trackpad")
+}
+
+print("\nline up and down")
+do {
+    func p(_ d: Int, _ text: String) -> String {
+        let parts = text.components(separatedBy: "|")
+        let plan = LineMotion.plan(direction: d, before: parts[0], after: parts[1])
+        return "\(plan.offset)" + (plan.column.map { " col \($0)" } ?? "")
+    }
+    expect("up keeps the column", p(-1, "one\nhello\nab|cd"), "-6")
+    expect("up onto a shorter line goes to its end", p(-1, "x\nhi\nabcdef|"), "-7")
+    expect("up on the first line goes to its start", p(-1, "abc|def"), "-3")
+    expect("up with the line above maybe cut short reads again", p(-1, "hello\nab|"), "-3 col 2")
+    expect("then it reaches the column", "\(LineMotion.columnOffset(direction: -1, column: 2, before: "xx\nhello", after: "\nab"))", "-3")
+    expect("down keeps the column", p(1, "ab|cd\nhello\nz"), "5")
+    expect("down onto a shorter line goes to its end", p(1, "abcdef|\nhi\n"), "3")
+    expect("down on the last line goes to its end", p(1, "ab|cdef"), "4")
+    expect("down with the line below maybe cut short reads again", p(1, "ab|\nhello"), "1 col 2")
+    expect("then it reaches the column", "\(LineMotion.columnOffset(direction: 1, column: 2, before: "ab\n", after: "hello"))", "2")
+    expect("an emoji counts twice in the offset", p(-1, "x\nb😀\na|"), "-4")
+}
+
+print("\nkeyboard selection")
+do {
+    var s = KeyboardSelection()
+    expect("a fresh selection is empty", s.text(before: "hello", after: " world") ?? "nil", "")
+    s.cursorMoved(by: -3)
+    s.cursorMoved(by: -2)
+    expect("moving left selects what is after the cursor", s.text(before: "", after: "hello world") ?? "nil", "hello")
+    expect("removing it steps past it and deletes back", "\(s.removal(before: "", after: "hello world").map { "\($0.offset) \($0.deletes)" } ?? "nil")", "5 5")
+    var r = KeyboardSelection()
+    r.cursorMoved(by: 3)
+    expect("an emoji is two units", r.text(before: "ab😀c", after: "") ?? "nil", "😀c")
+    expect("removing it deletes two characters", "\(r.removal(before: "ab😀c", after: "").map { "\($0.offset) \($0.deletes)" } ?? "nil")", "0 2")
+    expect("a selection past the text iOS handed over is unknown", r.text(before: "c", after: "") ?? "nil", "nil")
 }
 
 print("\nClipboard paste")

@@ -57,6 +57,7 @@ class KeyboardViewController: UIInputViewController {
                 if self?.keyboardState.editEmojiSearch(.insert(char)) == true { return }
                 if self?.editDictation({ $0.insert(char) }) == true { return }
                 self?.dictationWillType()
+                self?.endKeyboardSelection()
                 self?.keyboardState.glitches.typed()
                 self?.noteTypedForRunawayWatch(char)
                 self?.textDocumentProxy.insertText(char)
@@ -71,6 +72,11 @@ class KeyboardViewController: UIInputViewController {
                 if self?.keyboardState.editEmojiSearch(.deleteBackward) == true { return }
                 if self?.editDictation({ $0.deleteBackward() }) == true { return }
                 self?.dictationWillType()
+                // Backspace with a selection open deletes the selection.
+                if self?.removeKeyboardSelection(copying: false) == true {
+                    self?.scheduleInputContextUpdate()
+                    return
+                }
                 self?.keyboardState.glitches.deleted()
                 self?.noteDeleteForRunawayWatch()
                 self?.recordBackspace()
@@ -85,6 +91,7 @@ class KeyboardViewController: UIInputViewController {
                 if self?.keyboardState.editEmojiSearch(.deleteWord) == true { return }
                 if self?.editDictation({ $0.deleteWordBackward() }) == true { return }
                 self?.dictationWillType()
+                self?.endKeyboardSelection()
                 self?.keyboardState.glitches.deleted()
                 self?.deletePreviousWord()
                 self?.scheduleInputContextUpdate()
@@ -97,6 +104,7 @@ class KeyboardViewController: UIInputViewController {
                 if self?.keyboardState.editEmojiSearch(.deleteWord) == true { return }
                 if self?.editDictation({ $0.deleteWordPartBackward() }) == true { return }
                 self?.dictationWillType()
+                self?.endKeyboardSelection()
                 self?.keyboardState.glitches.deleted()
                 self?.deletePreviousWordPart()
                 self?.scheduleInputContextUpdate()
@@ -106,6 +114,7 @@ class KeyboardViewController: UIInputViewController {
                 if self?.keyboardState.editEmojiSearch(.clear) == true { return }
                 if self?.editDictation({ $0.deleteToStart() }) == true { return }
                 self?.dictationWillType()
+                self?.endKeyboardSelection()
                 self?.deleteCurrentLineBeforeCursor()
                 self?.scheduleInputContextUpdate()
             },
@@ -121,6 +130,7 @@ class KeyboardViewController: UIInputViewController {
                     return
                 }
                 self?.dictationWillType()
+                self?.endKeyboardSelection()
                 self?.keyboardState.glitches.typed()
                 self?.textDocumentProxy.insertText("\n")
                 self?.editHistory.recordInsert("\n")
@@ -132,7 +142,7 @@ class KeyboardViewController: UIInputViewController {
                 if self?.keyboardState.emojiSearchQuery != nil { return }
                 if self?.editDictation({ $0.moveCursor(by: offset) }) == true { return }
                 self?.dictationWillType()
-                self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+                self?.adjustCursor(by: offset)
                 // Steps are replayed at the cursor, so they no longer line up.
                 self?.editHistory.reset()
                 self?.scheduleInputContextUpdate()
@@ -143,6 +153,15 @@ class KeyboardViewController: UIInputViewController {
                 if self?.editDictation({ $0.moveCursor(byWords: words) }) == true { return }
                 self?.dictationWillType()
                 self?.moveCursor(byWords: words)
+                self?.scheduleInputContextUpdate()
+            },
+            onMoveCursorByLine: { [weak self] lines in
+                self?.noteKeystroke()
+                if self?.keyboardState.emojiSearchQuery != nil { return }
+                // The dictation editor is one line.
+                if self?.dictationModel.edit != nil { return }
+                self?.dictationWillType()
+                self?.moveCursor(byLine: lines)
                 self?.scheduleInputContextUpdate()
             },
             onNextKeyboard: { [weak self] in
@@ -668,6 +687,7 @@ class KeyboardViewController: UIInputViewController {
         // A finger down now never lifts as far as we hear: stop a held
         // backspace repeating into whatever has focus next.
         keyboardState.cancelTouches?()
+        endKeyboardSelection()
         disappearCount += 1
         if isDictatingInKeyboard || dictationModel.isVisible {
             finishDictation()
@@ -1569,8 +1589,140 @@ class KeyboardViewController: UIInputViewController {
             ? -Self.wordSpan(Array((textDocumentProxy.documentContextBeforeInput ?? "").reversed()))
             : Self.wordSpan(Array(textDocumentProxy.documentContextAfterInput ?? ""))
         guard offset != 0 else { return }
-        textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+        adjustCursor(by: offset)
         editHistory.reset()
+    }
+
+    /// One line up (negative) or down, keeping the column (see
+    /// `LineMotion`). When the line it lands on may run past the text iOS
+    /// handed over, the column is found once iOS has handed over the text
+    /// around the new spot; if that text is late, the cursor stays at the
+    /// line's end or start, never somewhere else.
+    private func moveCursor(byLine direction: Int) {
+        guard direction != 0 else { return }
+        let plan = LineMotion.plan(
+            direction: direction,
+            before: textDocumentProxy.documentContextBeforeInput ?? "",
+            after: textDocumentProxy.documentContextAfterInput ?? ""
+        )
+        if plan.offset != 0 { adjustCursor(by: plan.offset) }
+        editHistory.reset()
+        guard let column = plan.column else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let offset = LineMotion.columnOffset(
+                direction: direction, column: column,
+                before: self.textDocumentProxy.documentContextBeforeInput ?? "",
+                after: self.textDocumentProxy.documentContextAfterInput ?? ""
+            )
+            if offset != 0 { self.adjustCursor(by: offset) }
+        }
+    }
+
+    // MARK: - Keyboard selection
+
+    /// The selection the keyboard keeps while select is on (see
+    /// `KeyboardSelection`); nil otherwise.
+    private var keyboardSelection: KeyboardSelection?
+    /// When the keyboard last moved the cursor itself. A cursor change long
+    /// after that is the user tapping in the text, which ends the selection.
+    private var lastOwnCursorMove: CFTimeInterval = 0
+    private static let ownMoveWindow: CFTimeInterval = 0.6
+    private static let selectionOutOfSight = "That selection reaches past what the keyboard can see. Select less."
+
+    /// Every cursor move the keyboard makes goes through here, so an open
+    /// selection follows it.
+    private func adjustCursor(by offset: Int) {
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+        lastOwnCursorMove = CACurrentMediaTime()
+        guard keyboardSelection != nil else { return }
+        keyboardSelection?.cursorMoved(by: offset)
+        // The proxy's text catches up with the move on the next turn.
+        DispatchQueue.main.async { [weak self] in self?.refreshSelectionPreview() }
+    }
+
+    private func beginKeyboardSelection() {
+        keyboardSelection = KeyboardSelection()
+        lastOwnCursorMove = CACurrentMediaTime()
+        refreshSelectionPreview()
+    }
+
+    private func endKeyboardSelection() {
+        guard keyboardSelection != nil || keyboardState.selectionPreview != nil else { return }
+        keyboardSelection = nil
+        keyboardState.selectionPreview = nil
+    }
+
+    private var keyboardSelectedText: String? {
+        keyboardSelection?.text(
+            before: textDocumentProxy.documentContextBeforeInput ?? "",
+            after: textDocumentProxy.documentContextAfterInput ?? ""
+        )
+    }
+
+    private func refreshSelectionPreview() {
+        guard keyboardSelection != nil else { return }
+        let preview = KeyboardState.SelectionPreview(text: keyboardSelectedText)
+        if keyboardState.selectionPreview != preview {
+            keyboardState.selectionPreview = preview
+        }
+    }
+
+    /// Copies the selection. Returns false when there is nothing to copy or
+    /// the keyboard can't reach the clipboard.
+    @discardableResult
+    private func copyKeyboardSelection() -> Bool {
+        guard keyboardSelection != nil else { return false }
+        guard let text = keyboardSelectedText else {
+            keyboardState.showNotice(Self.selectionOutOfSight)
+            return false
+        }
+        guard !text.isEmpty else { return false }
+        guard hasFullAccess else {
+            keyboardState.showNotice("Turn on Full Access for Tapeze to copy.")
+            return false
+        }
+        UIPasteboard.general.string = text
+        return true
+    }
+
+    /// Deletes the selection, copying it first if asked, and ends it.
+    /// Returns false when no selection is open, so backspace deletes as
+    /// usual.
+    @discardableResult
+    private func removeKeyboardSelection(copying: Bool) -> Bool {
+        guard let selection = keyboardSelection else { return false }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let after = textDocumentProxy.documentContextAfterInput ?? ""
+        guard let text = selection.text(before: before, after: after) else {
+            // The keyboard can't see all of it, so it can't say what to delete.
+            keyboardState.showNotice(Self.selectionOutOfSight)
+            return true
+        }
+        guard let removal = selection.removal(before: before, after: after) else {
+            // Nothing selected yet: select ends and backspace deletes as usual.
+            endKeyboardSelection()
+            return false
+        }
+        if copying, !copyKeyboardSelection() { return true }
+        endKeyboardSelection()
+        if removal.offset != 0 {
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: removal.offset)
+        }
+        for _ in 0..<removal.deletes {
+            textDocumentProxy.deleteBackward()
+        }
+        editHistory.recordDelete(text)
+        lastOwnCursorMove = CACurrentMediaTime()
+        return true
+    }
+
+    /// The user moved the cursor in the text, or the app changed it: the
+    /// selection no longer starts where the keyboard thinks, so end it.
+    private func watchSelectionForOutsideChange() {
+        guard keyboardSelection != nil,
+              CACurrentMediaTime() - lastOwnCursorMove > Self.ownMoveWindow else { return }
+        endKeyboardSelection()
     }
 
     /// UTF-16 length of the whitespace, then the word, at the front of
@@ -1634,14 +1786,32 @@ class KeyboardViewController: UIInputViewController {
     private func performToolAction(_ action: ToolColumnAction) {
         switch action {
         case .undo:
+            endKeyboardSelection()
             guard let edit = editHistory.takeUndo() else { return }
             if !reverse(edit) { editHistory.reset() }
         case .redo:
+            endKeyboardSelection()
             guard let edit = editHistory.takeRedo() else { return }
             if !replay(edit) { editHistory.reset() }
         case .copy:
             guard let selected = textDocumentProxy.selectedText, !selected.isEmpty else { return }
             UIPasteboard.general.string = selected
+        case .select:
+            beginKeyboardSelection()
+            return
+        case .selectionCopy:
+            if copyKeyboardSelection() {
+                endKeyboardSelection()
+                keyboardState.showNotice("Copied", for: 1.5)
+            }
+            return
+        case .selectionCut:
+            removeKeyboardSelection(copying: true)
+        case .selectionDelete:
+            removeKeyboardSelection(copying: false)
+        case .selectionCancel:
+            endKeyboardSelection()
+            return
         case .dismiss:
             dismissKeyboard()
             return
@@ -1687,6 +1857,12 @@ class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         updateInputContext()
+        watchSelectionForOutsideChange()
+    }
+
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        watchSelectionForOutsideChange()
     }
 
     private func updateInputContext() {
