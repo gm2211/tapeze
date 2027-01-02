@@ -86,9 +86,11 @@ var passes = 0
 func expect(_ name: String, _ actual: String, _ expected: String) {
     if actual == expected {
         passes += 1
+        JUnit.record(name)
         print("  ok   \(name)")
     } else {
         failures += 1
+        JUnit.record(name, failure: "typed \"\(actual)\", expected \"\(expected)\"")
         print("  FAIL \(name): typed \"\(actual)\", expected \"\(expected)\"")
     }
 }
@@ -2370,4 +2372,5 @@ do {
 }
 
 print("\n\(passes) passed, \(failures) failed")
+JUnit.write(suite: "GestureEngine")
 exit(failures == 0 ? 0 : 1)

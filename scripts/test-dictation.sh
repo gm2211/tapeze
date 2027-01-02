@@ -13,6 +13,7 @@ if command -v xcrun >/dev/null 2>&1; then SWIFTC="xcrun swiftc"; fi
 $SWIFTC -O \
 	-o "$OUT_DIR/dictation-tests" \
 	"$ROOT_DIR/tapezeKeyboard/DictationText.swift" \
+	"$ROOT_DIR/Tests/Support/JUnit.swift" \
 	"$ROOT_DIR/Tests/Dictation/main.swift"
 
 "$OUT_DIR/dictation-tests"

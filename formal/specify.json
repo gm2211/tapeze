@@ -7,7 +7,12 @@
     "allowCoverageRegression": false
   },
   "policy": "warn",
-  "testReports": [],
+  "testReports": [
+    "reports/gestures.xml",
+    "reports/dictation.xml",
+    "reports/release.xml",
+    "reports/tools.xml"
+  ],
   "reviewRecords": "openspec/reviews",
   "gate": {
     "pushRecords": true

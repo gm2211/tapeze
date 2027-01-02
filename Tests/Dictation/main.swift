@@ -8,8 +8,10 @@ var failed = 0
 func check(_ condition: Bool, _ name: String, _ detail: @autoclosure () -> String = "") {
     if condition {
         passed += 1
+        JUnit.record(name)
     } else {
         failed += 1
+        JUnit.record(name, failure: detail())
         print("FAIL \(name) \(detail())")
     }
 }
@@ -270,4 +272,5 @@ do {
 }
 
 print("\(passed) passed, \(failed) failed")
+JUnit.write(suite: "Dictation")
 exit(failed == 0 ? 0 : 1)

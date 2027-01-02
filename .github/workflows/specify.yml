@@ -1,5 +1,5 @@
 # Project-owned: started from Specify's managed starter; the formal job may push gate-run records.
-# To link test reports, add a test job and pass its test-reports-artifact to the formal job.
+# The native test job writes the JUnit reports the gate reads.
 name: Specify
 on: [pull_request, push]
 permissions:
@@ -7,7 +7,33 @@ permissions:
   # Lets the gate read the reviews that approve a new `Formal: none` waiver.
   pull-requests: read
 jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: Gesture tests
+        run: JUNIT_XML="$PWD/reports/gestures.xml" bash scripts/test-gestures.sh
+      - name: Dictation tests
+        run: JUNIT_XML="$PWD/reports/dictation.xml" bash scripts/test-dictation.sh
+      - name: Release tests
+        run: JUNIT_XML="$PWD/reports/release.xml" bash Tests/Release/test-app-group-check.sh
+      - name: Developer tool smoke tests
+        run: JUNIT_XML="$PWD/reports/tools.xml" bash Tests/Tools/test-tools.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            reports/gestures.xml
+            reports/dictation.xml
+            reports/release.xml
+            reports/tools.xml
   formal:
+    needs: test
     # contents: write lets the reusable workflow's separate `records` job push
     # gate-run records to refs/notes/specify-gate. That job runs no project code;
     # the job that runs the gate keeps a read-only token.
@@ -17,6 +43,8 @@ jobs:
     uses: gm2211/specify/.github/workflows/formal.yml@v0.16.1
     with:
       specify-ref: v0.16.1
+      test-reports-artifact: test-reports
+      test-reports-path: reports
   comment:
     needs: formal
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

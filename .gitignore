@@ -35,3 +35,7 @@ Pods/
 # claude
 .claude
 
+
+# Native test reports and Quint/Apalache scratch output
+reports/
+_apalache-out/
