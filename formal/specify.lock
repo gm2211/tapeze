@@ -601,7 +601,7 @@
       "models": []
     },
     "release/Refuse to ship without the app group entitlement": {
-      "intent": "8a7c33754e093c6e",
+      "intent": "31a604c77f90d8d6",
       "tests": [
         "an IPA whose app and keyboard carry the app group ships",
         "an IPA whose app lacks the app group is refused",

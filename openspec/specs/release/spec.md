@@ -8,7 +8,7 @@ Archiving, exporting and uploading Tapeze builds to TestFlight.
 
 ### Requirement: Refuse to ship without the app group entitlement
 
-The TestFlight upload SHALL refuse an IPA in which the app or the keyboard extension is signed without the app group entitlement, or which contains no app bundle, because such a build silently gives each side a private settings store (build 47). Release scripts SHALL NOT turn code signing off (ast-grep rule release-keeps-code-signing).
+The TestFlight upload SHALL refuse an IPA in which the app or the keyboard extension is signed without the app group entitlement, or which contains no app bundle, because such a build silently gives each side a private settings store (build 47). Release scripts SHALL NOT turn code signing off.
 
 - Implementation: scripts/upload-testflight.sh
 - Implementation: scripts/app-group-check.sh
