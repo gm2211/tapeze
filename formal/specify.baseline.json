@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "sources": {
     "Config/TestFlightExportOptions.plist": "6c81e3599f5efc982be824f9bb5afd4ac93c3bbf7cebebe05cd23e5c751a740c",
     "Tapeze.xcodeproj/project.pbxproj": "53a72db72a4ff0dec4dd97d987319ae0f7c022225a0da50ebfc7c26879c8e9d9",
