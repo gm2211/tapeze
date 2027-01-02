@@ -1670,6 +1670,19 @@ struct KeyboardView: View {
         phase: MultiTouchSurface.Phase,
         sample: MultiTouchSurface.Sample
     ) {
+        if state.glitches.isEnabled {
+            let code: Character
+            switch phase {
+            case .began: code = "b"
+            case .moved: code = "m"
+            case .ended: code = "e"
+            case .cancelled: code = "c"
+            }
+            state.glitches.noteRaw(
+                finger: touch, phase: code, time: sample.time,
+                window: sample.window, coalesced: sample.coalescedWindow
+            )
+        }
         if let live = sample.liveTouches {
             forgetLostTouches(live: live, current: touch, time: sample.time)
         }
@@ -4067,6 +4080,9 @@ struct MultiTouchSurface: UIViewRepresentable {
         var pinnedFrom: CGPoint? = nil
         var coalescedCount: Int = 0
         var coalescedShift: CGFloat = 0
+        /// The samples UIKit folded into this report, in the window, for
+        /// the glitch recorder's raw trail.
+        var coalescedWindow: [(time: TimeInterval, point: CGPoint)] = []
     }
 
     let onTouch: (ObjectIdentifier, Phase, Sample) -> Void
@@ -4150,6 +4166,9 @@ struct MultiTouchSurface: UIViewRepresentable {
                     sample.screenSize = screen.bounds.size
                     sample.windowOriginOnScreen = window.convert(CGPoint.zero, to: screen.coordinateSpace)
                 }
+                sample.coalescedWindow = (event?.coalescedTouches(for: touch) ?? [])
+                    .filter { $0.timestamp != touch.timestamp }
+                    .map { ($0.timestamp, $0.location(in: nil)) }
                 sample.coalescedCount = queued
                 sample.coalescedShift = shift
                 onTouch?(ObjectIdentifier(touch), phase, sample)

@@ -2258,6 +2258,16 @@ expect("no window yet, no cap", GlitchLog.screenContext(
     orientation: "unknown", heightCap: nil, sinceAppeared: nil
 ), "scene screen unknown main screen 402x874 orientation unknown height cap none shown unknown ago")
 
+print("\nEntries carry the raw touch trail (#149)")
+do {
+    let a = GlitchLog.RawSample(finger: 1, phase: "b", time: 100.000, x: 678, y: 120.5, coalesced: false)
+    let b = GlitchLog.RawSample(finger: 1, phase: "m", time: 100.008, x: 678, y: 140, coalesced: true)
+    let c = GlitchLog.RawSample(finger: 1, phase: "e", time: 100.033, x: 678, y: 160, coalesced: false)
+    expect("trail", GlitchLog.rawTrail([a, b, c], now: 100.1),
+           "raw touches (window x,y; time vs last, last at 100.033): f1b -0.033 678.0,120.5; f1mc -0.025 678.0,140.0; f1e +0.000 678.0,160.0")
+    expect("stale samples dropped", GlitchLog.rawTrail([a, b, c], now: 105), "raw touches none")
+}
+
 print("\nAn unsplit rail delete of what was just typed is saved (#135, #149)")
 do {
     func run(radius: CGFloat = 41.7, since: TimeInterval? = 0.12, typed: Bool = true, released: Bool = false) -> [String] {
