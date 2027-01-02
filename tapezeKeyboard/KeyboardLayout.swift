@@ -2246,6 +2246,37 @@ struct GlitchLog {
             + " shown \(sinceAppeared.map { String(format: "%.1fs", $0) } ?? "unknown") ago"
     }
 
+    /// One touch sample exactly as UIKit delivered it: where in the window,
+    /// when (`UITouch.timestamp`), and which finger. Positions only; never
+    /// what they typed.
+    struct RawSample: Equatable {
+        let finger: Int
+        /// b(egan) m(oved) e(nded) c(ancelled)
+        let phase: Character
+        let time: TimeInterval
+        let x: CGFloat
+        let y: CGFloat
+        /// A coalesced sample UIKit folded into the reported one.
+        let coalesced: Bool
+    }
+
+    /// How many raw samples an entry shows, and how far back they reach.
+    static let rawTrailLimit = 40
+    static let rawTrailWindow: TimeInterval = 1.5
+
+    /// The recent raw samples for an entry header (#149), oldest first:
+    /// `f<finger><phase>[c] <time>s <x>,<y>`, times relative to the newest.
+    static func rawTrail(_ samples: [RawSample], now: TimeInterval) -> String {
+        let recent = samples.filter { now - $0.time <= rawTrailWindow }.suffix(rawTrailLimit)
+        guard let newest = recent.last else { return "raw touches none" }
+        let parts = recent.map { s in
+            String(format: "f%d%@%@ %+.3f %.1f,%.1f", s.finger, String(s.phase), s.coalesced ? "c" : "",
+                   s.time - newest.time, Double(s.x), Double(s.y))
+        }
+        return "raw touches (window x,y; time vs last, last at \(String(format: "%.3f", newest.time))): "
+            + parts.joined(separator: "; ")
+    }
+
     /// What to store once `entry` is saved: the entries stored right now,
     /// which the app's Clear may have emptied while this keyboard was still
     /// running, plus `entry`. Writing the keyboard's own copy instead put

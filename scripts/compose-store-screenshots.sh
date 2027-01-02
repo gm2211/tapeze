@@ -96,4 +96,5 @@ for size in "${SIZES[@]}"; do
     rm -rf "$tmp"
   done
 done
-echo "Wrote $(ls "$ROOT_DIR"/AppStore/Screenshots/iphone-*/*.png | wc -l | tr -d ' ') screenshots."
+count=$(find "$ROOT_DIR"/AppStore/Screenshots -path '*/iphone-*/*.png' | wc -l | tr -d ' ')
+echo "Wrote $count screenshots."

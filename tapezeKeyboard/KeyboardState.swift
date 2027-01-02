@@ -82,7 +82,39 @@ final class GlitchRecorder: ObservableObject {
 
     private var header: String {
         let stamp = ISO8601DateFormatter().string(from: Date())
-        return "\(stamp) \(layoutSummary) \(screenContext())"
+        return "\(stamp) \(layoutSummary) \(screenContext())\n  \(GlitchLog.rawTrail(rawSamples, now: now))"
+    }
+
+    private var rawSamples: [GlitchLog.RawSample] = []
+    private var rawFingers: [ObjectIdentifier: Int] = [:]
+    private var nextRawFinger = 1
+
+    /// A touch as UIKit delivered it, with the samples it coalesced, for the
+    /// trail written with each entry. Kept only while recording.
+    func noteRaw(
+        finger: ObjectIdentifier,
+        phase: Character,
+        time: TimeInterval,
+        window: CGPoint?,
+        coalesced: [(time: TimeInterval, point: CGPoint)]
+    ) {
+        guard records else { return }
+        let number: Int
+        if let known = rawFingers[finger], phase != "b" {
+            number = known
+        } else {
+            number = nextRawFinger
+            nextRawFinger += 1
+            rawFingers[finger] = number
+        }
+        for c in coalesced {
+            rawSamples.append(.init(finger: number, phase: phase, time: c.time, x: c.point.x, y: c.point.y, coalesced: true))
+        }
+        if let window {
+            rawSamples.append(.init(finger: number, phase: phase, time: time, x: window.x, y: window.y, coalesced: false))
+        }
+        if rawSamples.count > 200 { rawSamples.removeFirst(rawSamples.count - 200) }
+        if phase == "e" || phase == "c" { rawFingers[finger] = nil }
     }
 
     func suspect(_ reason: @autoclosure () -> String, kind: String) {
