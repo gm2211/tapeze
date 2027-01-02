@@ -1759,7 +1759,17 @@ class KeyboardViewController: UIInputViewController {
     }
 
     private func deleteBackward(times count: Int) {
-        if let context = textDocumentProxy.documentContextBeforeInput, context.count >= count {
+        let context = textDocumentProxy.documentContextBeforeInput ?? ""
+        if let selected = textDocumentProxy.selectedText, !selected.isEmpty {
+            // The first deleteBackward() removes the selection; the rest
+            // remove characters before it. Record exactly that, in order.
+            let rest = count - 1
+            if context.count >= rest {
+                editHistory.recordDelete(String(context.suffix(rest)) + selected)
+            } else {
+                editHistory.reset()
+            }
+        } else if context.count >= count {
             editHistory.recordDelete(String(context.suffix(count)))
         } else {
             editHistory.reset()
