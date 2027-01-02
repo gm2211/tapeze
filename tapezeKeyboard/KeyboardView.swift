@@ -4419,10 +4419,6 @@ struct ExtendedBridgeShape: Shape {
     }
 }
 
-// MARK: - Hold Picker
-
-/// The strip of a held letter's number and accents, drawn above the finger.
-/// The first choice opens under the finger; sliding sideways moves along it.
 // MARK: - Space-Bar Joystick
 
 /// Drives the ring shown while the space-bar joystick is open, and the
@@ -4541,6 +4537,10 @@ struct SpaceJoystickView: View {
     }
 }
 
+// MARK: - Hold Picker
+
+/// The strip of a held letter's number and accents, drawn above the finger.
+/// The first choice opens under the finger; sliding sideways moves along it.
 struct HoldPickerView: View {
     let picker: HoldPicker
     let fingerX: CGFloat
