@@ -2415,3 +2415,108 @@ struct RunawayWatch {
         return "The same character was typed \(hows.count) times in a row, each within \(String(format: "%.1f", gap))s of the last: \(each)"
     }
 }
+
+/// How far each launch of the keyboard got, kept between launches so a
+/// keyboard that never showed can say so the next time it does.
+///
+/// When iOS reserves the keyboard's space but nothing draws in it (the field
+/// moves up over an empty area until the user cycles keyboards), the process
+/// was still launching, stuck, or killed. None of those leaves a glitch entry
+/// on its own, because the code that would write one never ran. So each step
+/// of a launch is written down as it happens, and the next launch reads the
+/// last one back. Only lifecycle steps and timings are kept: nothing about a
+/// touch, a key or the text.
+struct LaunchDiary: Equatable {
+    enum Stage: String {
+        case loaded, willAppear, didAppear, drawn, left
+
+        var words: String {
+            switch self {
+            case .loaded: return "loading its view"
+            case .willAppear: return "being told it would appear"
+            case .didAppear: return "appearing (the keys never drew)"
+            case .drawn: return "drawing its keys"
+            case .left: return "being put away"
+            }
+        }
+    }
+
+    /// The process this launch ran in.
+    var pid: Int32
+    var stage: Stage
+    /// Wall-clock time the view loaded, seconds since 1970.
+    var loadedAt: TimeInterval
+    /// Seconds from loading to `stage`.
+    var stageAfter: TimeInterval
+    /// Seconds from loading to the first appearance, once there was one.
+    var appearedAfter: TimeInterval?
+
+    static let defaultsKey = "launchDiary"
+    /// A first draw that takes longer than this after loading is worth a
+    /// glitch entry: iOS gives up on a keyboard that is slow to come up.
+    static let slowLaunch: TimeInterval = 1.5
+    /// How long after appearing the keys must have drawn.
+    static let drawDeadline: TimeInterval = 1.0
+
+    static func started(pid: Int32, at time: TimeInterval) -> LaunchDiary {
+        LaunchDiary(pid: pid, stage: .loaded, loadedAt: time, stageAfter: 0, appearedAfter: nil)
+    }
+
+    /// Moves on to `stage` at wall-clock `time`.
+    mutating func reach(_ stage: Stage, at time: TimeInterval) {
+        self.stage = stage
+        stageAfter = max(0, time - loadedAt)
+        if stage == .didAppear, appearedAfter == nil {
+            appearedAfter = stageAfter
+        }
+    }
+
+    var encoded: [String: Any] {
+        var out: [String: Any] = [
+            "pid": Int(pid), "stage": stage.rawValue, "loadedAt": loadedAt, "stageAfter": stageAfter,
+        ]
+        if let appearedAfter { out["appearedAfter"] = appearedAfter }
+        return out
+    }
+
+    init(pid: Int32, stage: Stage, loadedAt: TimeInterval, stageAfter: TimeInterval, appearedAfter: TimeInterval?) {
+        self.pid = pid
+        self.stage = stage
+        self.loadedAt = loadedAt
+        self.stageAfter = stageAfter
+        self.appearedAfter = appearedAfter
+    }
+
+    init?(_ stored: [String: Any]?) {
+        guard let stored,
+              let pid = stored["pid"] as? Int,
+              let raw = stored["stage"] as? String, let stage = Stage(rawValue: raw),
+              let loadedAt = stored["loadedAt"] as? Double,
+              let stageAfter = stored["stageAfter"] as? Double else { return nil }
+        self.init(pid: Int32(truncatingIfNeeded: pid), stage: stage, loadedAt: loadedAt,
+                  stageAfter: stageAfter, appearedAfter: stored["appearedAfter"] as? Double)
+    }
+
+    /// What to report about the launch before this one, read by a new
+    /// process: nil when it drew its keys or was put away normally.
+    static func unfinished(_ previous: LaunchDiary?, currentPID: Int32) -> String? {
+        guard let previous, previous.pid != currentPID else { return nil }
+        switch previous.stage {
+        case .drawn, .left: return nil
+        case .loaded, .willAppear, .didAppear:
+            return String(
+                format: "The keyboard's last launch ended before its keys drew: it got as far as %@, %.1fs after loading, then its process was gone (killed by iOS or crashed)",
+                previous.stage.words, previous.stageAfter
+            )
+        }
+    }
+
+    /// What to report once the keys first draw: nil unless that took longer
+    /// than `slowLaunch` from loading.
+    func slowFirstDraw() -> String? {
+        guard stage == .drawn, stageAfter > Self.slowLaunch else { return nil }
+        let appeared = appearedAfter.map { String(format: "%.1fs", $0) } ?? "unknown"
+        return String(format: "The keyboard took %.1fs from loading to drawing its keys (appeared after %@)",
+                      stageAfter, appeared)
+    }
+}

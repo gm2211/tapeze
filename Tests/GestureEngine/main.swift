@@ -2343,5 +2343,31 @@ do {
     }
 }
 
+print("\nLaunch diary: a keyboard that never drew says so on its next launch")
+do {
+    var diary = LaunchDiary.started(pid: 10, at: 1000)
+    diary.reach(.willAppear, at: 1000.2)
+    diary.reach(.didAppear, at: 1000.4)
+    let stored = LaunchDiary(diary.encoded)
+    expect("the diary survives being stored", "\(stored == diary)", "true")
+    expect("a launch killed before its keys drew is reported by the next process",
+           "\(LaunchDiary.unfinished(stored, currentPID: 11)?.contains("appearing (the keys never drew), 0.4s") ?? false)", "true")
+    expect("the same process never reports itself", "\(LaunchDiary.unfinished(stored, currentPID: 10) == nil)", "true")
+    diary.reach(.drawn, at: 1000.5)
+    expect("a launch that drew its keys is not reported", "\(LaunchDiary.unfinished(diary, currentPID: 11) == nil)", "true")
+    expect("a quick first draw is not slow", "\(diary.slowFirstDraw() == nil)", "true")
+    var slow = LaunchDiary.started(pid: 12, at: 2000)
+    slow.reach(.didAppear, at: 2000.3)
+    slow.reach(.drawn, at: 2002.5)
+    expect("a first draw 2.5s after loading is reported as slow",
+           slow.slowFirstDraw() ?? "nil", "The keyboard took 2.5s from loading to drawing its keys (appeared after 0.3s)")
+    var putAway = LaunchDiary.started(pid: 13, at: 3000)
+    putAway.reach(.left, at: 3000.1)
+    expect("a keyboard put away before drawing is not reported", "\(LaunchDiary.unfinished(putAway, currentPID: 14) == nil)", "true")
+    expect("nothing stored reads as no diary", "\(LaunchDiary(nil) == nil)", "true")
+    expect("a launch never told to appear is reported with its stage",
+           "\(LaunchDiary.unfinished(.started(pid: 15, at: 0), currentPID: 16)?.contains("loading its view") ?? false)", "true")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

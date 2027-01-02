@@ -27,6 +27,7 @@ class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        startLaunchDiary()
         // Tapeze has its own mic key, but iOS's dictation button in the strip
         // under the keyboard (portrait only) stays too: hasDictationKey is
         // left false so both are offered.
@@ -606,6 +607,7 @@ class KeyboardViewController: UIInputViewController {
         updateDisplayHeightLimit()
         applyKeyboardHeight(viewHeight, animated: false, force: true)
         updateInputContext()
+        noteLaunchStage(.willAppear)
     }
 
     /// When the keyboard last came on screen, for the glitch report.
@@ -656,6 +658,10 @@ class KeyboardViewController: UIInputViewController {
         scheduleHeightCorrectionIfNeeded()
         // Only once the keys are up and answering: never at launch.
         inKeyboardDictation.checkSpeechModelSoon()
+        noteLaunchStage(.didAppear)
+        reportUnfinishedPreviousLaunch()
+        noteKeysDrawnIfShown()
+        watchForKeysNeverDrawing()
     }
 
     #if DEBUG
@@ -688,6 +694,9 @@ class KeyboardViewController: UIInputViewController {
         }
         inKeyboardDictation.releaseIdleResources()
         isOnScreen = false
+        keysDrawnCheck?.cancel()
+        keysDrawnCheck = nil
+        noteLaunchStage(.left)
         super.viewWillDisappear(animated)
     }
 
@@ -1388,10 +1397,104 @@ class KeyboardViewController: UIInputViewController {
         shownTimer?.invalidate()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             self?.keyboardState.layoutProbes.observe(at: ProcessInfo.processInfo.systemUptime)
+            self?.noteKeysDrawnIfShown()
         }
         timer.tolerance = 0.03
         RunLoop.main.add(timer, forMode: .common)
         shownTimer = timer
+    }
+
+    // MARK: - Launch diary
+
+    /// How far this launch has got, written to the shared defaults at each
+    /// step so the next launch can tell when this one never drew its keys.
+    private var launchDiary: LaunchDiary?
+    /// The launch before this process, as it was left.
+    private var previousLaunch: LaunchDiary?
+    private var reportedPreviousLaunch = false
+    private var hasDrawnThisProcess = false
+    private var keysDrawnCheck: DispatchWorkItem?
+
+    private func startLaunchDiary() {
+        let defaults = KeyboardState.settingsDefaults
+        previousLaunch = LaunchDiary(defaults.dictionary(forKey: LaunchDiary.defaultsKey))
+        launchDiary = .started(pid: ProcessInfo.processInfo.processIdentifier, at: Date().timeIntervalSince1970)
+        saveLaunchDiary()
+    }
+
+    private func noteLaunchStage(_ stage: LaunchDiary.Stage) {
+        guard launchDiary?.stage != stage else { return }
+        launchDiary?.reach(stage, at: Date().timeIntervalSince1970)
+        saveLaunchDiary()
+    }
+
+    private func saveLaunchDiary() {
+        guard let launchDiary else { return }
+        KeyboardState.settingsDefaults.set(launchDiary.encoded, forKey: LaunchDiary.defaultsKey)
+    }
+
+    /// Once per process, and only once the glitch recorder has read its
+    /// setting (in viewWillAppear).
+    private func reportUnfinishedPreviousLaunch() {
+        guard !reportedPreviousLaunch else { return }
+        reportedPreviousLaunch = true
+        if let sentence = LaunchDiary.unfinished(previousLaunch, currentPID: ProcessInfo.processInfo.processIdentifier) {
+            NSLog("Tapeze: %@", sentence)
+            keyboardState.glitches.save(sentence, kind: "launch never drew", every: 0)
+        }
+    }
+
+    /// The keys' grid is in a window with a real size: SwiftUI has laid the
+    /// keyboard out.
+    private var keysAreShown: Bool {
+        guard let grid = keyboardState.layoutProbes.primary,
+              grid.window != nil,
+              hostingController?.view.window != nil else { return false }
+        return grid.bounds.width > 1 && grid.bounds.height > 1
+    }
+
+    private func noteKeysDrawnIfShown() {
+        guard launchDiary?.stage == .didAppear, keysAreShown else { return }
+        noteLaunchStage(.drawn)
+        guard !hasDrawnThisProcess else { return }
+        hasDrawnThisProcess = true
+        if let sentence = launchDiary?.slowFirstDraw() {
+            NSLog("Tapeze: %@", sentence)
+            keyboardState.glitches.save(sentence, kind: "slow launch", every: 0)
+        }
+    }
+
+    /// If the keys still haven't drawn a moment after appearing, say so in
+    /// the glitch report with the sizes involved, and lay the keyboard out
+    /// again once: an empty keyboard area otherwise stays empty until the
+    /// user cycles keyboards.
+    private func watchForKeysNeverDrawing() {
+        keysDrawnCheck?.cancel()
+        guard launchDiary?.stage == .didAppear else { return }
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, self.isOnScreen, !self.isLeaving else { return }
+            self.keysDrawnCheck = nil
+            self.noteKeysDrawnIfShown()
+            guard self.launchDiary?.stage == .didAppear else { return }
+            func size(_ v: UIView?) -> String {
+                guard let v else { return "none" }
+                return String(format: "%.0fx%.0f%@", v.bounds.width, v.bounds.height, v.window == nil ? " (no window)" : "")
+            }
+            let sentence = String(
+                format: "The keys had not drawn %.1fs after the keyboard appeared: view %@, keys host %@, key grid %@; laying out again",
+                LaunchDiary.drawDeadline, size(self.view), size(self.hostingController?.view),
+                size(self.keyboardState.layoutProbes.primary)
+            )
+            NSLog("Tapeze: %@", sentence)
+            self.keyboardState.glitches.save(sentence, kind: "keys not drawn", every: 0)
+            self.heightChurn.reset()
+            self.bleedChurn.reset()
+            self.keyboardState.objectWillChange.send()
+            self.hostingController?.view.setNeedsLayout()
+            self.view.setNeedsLayout()
+        }
+        keysDrawnCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + LaunchDiary.drawDeadline, execute: check)
     }
 
     private var runawayWatch = RunawayWatch()
