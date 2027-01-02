@@ -1,0 +1,201 @@
+diff --git a/tapeze/ContentView.swift b/tapeze/ContentView.swift
+index 9908ab8..d11befb 100644
+--- a/tapeze/ContentView.swift
++++ b/tapeze/ContentView.swift
+@@ -25,6 +25,7 @@ struct ContentView: View {
+ 
+     var body: some View {
+         ScrollView {
++            ScrollViewReader { storeShotProxy in
+             VStack(alignment: .leading, spacing: 16) {
+                 headerView
+                 settingsView
+@@ -33,6 +34,10 @@ struct ContentView: View {
+             .padding(.horizontal, 16)
+             .padding(.top, 14)
+             .padding(.bottom, 28)
++            #if DEBUG
++            .onAppear { applyStoreShot(proxy: storeShotProxy) }
++            #endif
++            }
+         }
+         .background(Color(.systemGroupedBackground))
+         // The preview stays on screen where the keyboard really sits, so every
+@@ -81,6 +86,60 @@ struct ContentView: View {
+         }
+     }
+ 
++    #if DEBUG
++    /// Screenshot harness: `--store-theme <id>`, `--store-font <typeface>`,
++    /// `--store-text <text>`, `--store-layer numbers`, and
++    /// `--store-shot fonts|layout|tools` to open or scroll to a screen.
++    private func applyStoreShot(proxy: ScrollViewProxy) {
++        let args = ProcessInfo.processInfo.arguments
++        func value(_ flag: String) -> String? {
++            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
++            return args[i + 1]
++        }
++        guard args.contains(where: { $0.hasPrefix("--store-") }) else { return }
++        isPreviewCollapsed = false
++        KeyboardState.settingsDefaults.set(true, forKey: KeyboardState.keyboardReadsSettingsDefaultsKey)
++        keyboardReadsSettings = true
++        if let theme = value("--store-theme") {
++            selectedThemeID = theme
++            previewState.selectedThemeID = theme
++        }
++        if let font = value("--store-font") {
++            keyTypeface = font
++            previewState.keyLabelFont = currentKeyLabelFont
++        }
++        if let text = value("--store-text") { testText = text }
++        if value("--store-layer") == "numbers" {
++            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
++                previewState.currentLayer = .numbers
++            }
++        }
++        if args.contains("--store-split") {
++            splitMode = .always
++            previewState.splitMode = .always
++            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
++                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
++            }
++        }
++        switch value("--store-shot") {
++        case "fonts":
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
++                proxy.scrollTo("storeShotFonts", anchor: .center)
++            }
++        case "layout":
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
++                isLayoutEditorPresented = true
++            }
++        case "tools":
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
++                isEditingToolColumn = true
++            }
++        default:
++            break
++        }
++    }
++    #endif
++
+     private var headerView: some View {
+         VStack(alignment: .leading, spacing: 4) {
+             Text("tapeze")
+@@ -245,7 +304,7 @@ struct ContentView: View {
+                 }
+             }
+ 
+-            fontSettingsView
++            fontSettingsView.id("storeShotFonts")
+ 
+             VStack(alignment: .leading, spacing: 8) {
+                 HStack {
+diff --git a/tapezeKeyboard/KeyboardView.swift b/tapezeKeyboard/KeyboardView.swift
+index 7a2f0d3..c7a7a1a 100644
+--- a/tapezeKeyboard/KeyboardView.swift
++++ b/tapezeKeyboard/KeyboardView.swift
+@@ -579,6 +579,16 @@ struct KeyboardView: View {
+             // Split on iOS 26 the canvas starts in the strip left of the
+             // input view.
+             .offset(x: -reach.left)
++            #if DEBUG
++            .task {
++                guard let spot = Self.storeShotTrailSpot else { return }
++                await replayStoreShotLoop(spot: spot, ctx: GestureLayoutContext(
++                    totalWidth: totalWidth, totalHeight: totalHeight,
++                    stripHeight: topInset, armWidth: armWidth, keySide: keySide,
++                    layoutOriginX: layoutOriginX, mainGridWidth: mainGridWidth,
++                    backspaceRailWidth: backspaceRailWidth))
++            }
++            #endif
+             .coordinateSpace(name: "keyboard")
+         }
+         // Lay out at the height the input view really has, as UIKit measured
+@@ -1082,6 +1092,42 @@ struct KeyboardView: View {
+         }
+     }
+ 
++    #if DEBUG
++    /// Screenshot harness: where to draw a capital loop, in key sides from
++    /// the grid's top-left (`--store-trail x,y` for the app, or
++    /// `debugStoreShot` = "trail" / `debugStoreShotTrail` = "x,y" in the app
++    /// group for the keyboard). Nil when not asked.
++    static var storeShotTrailSpot: CGPoint? {
++        let args = ProcessInfo.processInfo.arguments
++        var raw: String?
++        if let i = args.firstIndex(of: "--store-trail"), i + 1 < args.count {
++            raw = args[i + 1]
++        } else if KeyboardState.settingsDefaults.string(forKey: "debugStoreShot") == "trail" {
++            raw = KeyboardState.settingsDefaults.string(forKey: "debugStoreShotTrail") ?? "0.5,2.5"
++        }
++        guard let parts = raw?.split(separator: ",").compactMap({ Double($0) }), parts.count == 2 else { return nil }
++        return CGPoint(x: parts[0], y: parts[1])
++    }
++
++    /// Draws a capital loop at `spot` and never lifts, so the trail stays.
++    @MainActor
++    private func replayStoreShotLoop(spot: CGPoint, ctx: GestureLayoutContext) async {
++        try? await Task.sleep(nanoseconds: 2_500_000_000)
++        let center = CGPoint(x: ctx.layoutOriginX + spot.x * ctx.keySide,
++                             y: ctx.stripHeight + spot.y * ctx.keySide)
++        let radius = ctx.keySide * 0.28
++        let points = (0...44).map { i -> CGPoint in
++            let angle = -Double.pi / 2 + Double(i) / 38 * .pi * 2
++            return CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
++        }
++        beginLogicalGesture(at: points[0], ctx: ctx)
++        for point in points.dropFirst() {
++            try? await Task.sleep(nanoseconds: 22_000_000)
++            continueLogicalGesture(at: point, ctx: ctx)
++        }
++    }
++    #endif
++
+     private func beginLogicalGesture(at point: CGPoint, ctx: GestureLayoutContext) {
+         // The previous gesture has been committed by now, so its trail kept
+         // its own shift; this one takes the shift of the finger that landed.
+diff --git a/tapezeKeyboard/KeyboardViewController.swift b/tapezeKeyboard/KeyboardViewController.swift
+index 0e2601a..9b72e36 100644
+--- a/tapezeKeyboard/KeyboardViewController.swift
++++ b/tapezeKeyboard/KeyboardViewController.swift
+@@ -666,7 +666,39 @@ class KeyboardViewController: UIInputViewController {
+         scheduleHeightCorrectionIfNeeded()
+         // Only once the keys are up and answering: never at launch.
+         inKeyboardDictation.checkSpeechModelSoon()
++        #if DEBUG
++        playStoreShotDictationIfAsked()
++        #endif
++    }
++
++    #if DEBUG
++    private var storeShotTimer: Timer?
++
++    /// Screenshot harness: with `debugStoreShot` = "dictation" in the app
++    /// group, show the dictation bar streaming a canned phrase with a live
++    /// waveform, since speech doesn't run in the simulator.
++    private func playStoreShotDictationIfAsked() {
++        guard KeyboardState.settingsDefaults.string(forKey: "debugStoreShot") == "dictation" else { return }
++        let words = (KeyboardState.settingsDefaults.string(forKey: "debugStoreShotPhrase")
++            ?? "Running ten minutes late so grab us a table by the window").split(separator: " ").map(String.init)
++        showDictationOverlay(waitingForMic: false, pollsApp: false)
++        var shown = 0
++        var tick = 0
++        storeShotTimer?.invalidate()
++        storeShotTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
++            guard let self else { return }
++            tick += 1
++            let wave = 0.35 + 0.3 * sin(Double(tick) * 0.7) + Double.random(in: 0...0.3)
++            self.dictationModel.push(level: Float(max(0.05, min(1, wave))))
++            if tick % 4 == 0, shown < words.count {
++                let word = words[shown]
++                self.textDocumentProxy.insertText(shown == 0 ? word : " " + word)
++                shown += 1
++                self.dictationModel.transcript = words.prefix(shown).joined(separator: " ")
++            }
++        }
+     }
++    #endif
+ 
+     override func viewWillDisappear(_ animated: Bool) {
+         isLeaving = true

@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.1"
-    CURRENT_PROJECT_VERSION: "38"
+    MARKETING_VERSION: "1.1.9"
+    CURRENT_PROJECT_VERSION: "138"
 
 targets:
   tapeze:
@@ -20,9 +20,12 @@ targets:
       - path: tapeze
       - path: tapezeKeyboard/KeyboardView.swift
       - path: tapezeKeyboard/KeyView.swift
+      - path: tapezeKeyboard/TouchProbe.swift
       - path: tapezeKeyboard/KeyboardLayout.swift
       - path: tapezeKeyboard/KeyboardState.swift
       - path: tapezeKeyboard/GestureEngine.swift
+      - path: tapezeKeyboard/DictationBridge.swift
+      - path: tapezeKeyboard/DictationText.swift
     resources:
       - path: tapeze/PrivacyInfo.xcprivacy
     settings:
@@ -33,6 +36,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 6KQV68SJ5P
+        # iPhone-only (d573522). XcodeGen's iOS preset sets "1,2" per target, which
+        # overrides the project-level value above, so pin it here too.
+        TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: tapezeKeyboard
 
@@ -50,5 +56,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: tapezeKeyboard/tapezeKeyboard.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 6KQV68SJ5P
+        # iPhone-only (d573522). XcodeGen's iOS preset sets "1,2" per target, which
+        # overrides the project-level value above, so pin it here too.
+        TARGETED_DEVICE_FAMILY: "1"
         ENABLE_DEBUG_DYLIB: "NO"
         SKIP_INSTALL: "YES"
