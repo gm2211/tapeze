@@ -33,5 +33,10 @@ Pods/
 *.db
 
 # claude
-.claude
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
 
+
+# Test reports
+reports/
