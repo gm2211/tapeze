@@ -231,6 +231,74 @@
     }
   },
   "review": {
+    "cursor-movement/Holding the space bar still opens a joystick": {
+      "intent": "67a4bf8082a5fc8a",
+      "tests": [
+        "a far lean repeats faster",
+        "a still hold opens the joystick with no sample",
+        "and moves no lines",
+        "leaning down moves one line down",
+        "leaning up moves one line up at once",
+        "opening it moves nothing, so lifting still types a space",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "side to side inside the band scrubs characters"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/GestureEngine.swift",
+        "Implementation tapezeKeyboard/KeyboardView.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "cursor-movement/Moving a line keeps the column": {
+      "intent": "49cf3718200934cd",
+      "tests": [
+        "an emoji counts twice in the offset",
+        "down keeps the column",
+        "down on the last line goes to its end",
+        "down onto a shorter line goes to its end",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "up keeps the column",
+        "up on the first line goes to its start",
+        "up onto a shorter line goes to its end"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/GestureEngine.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "cursor-movement/The keyboard selects what the cursor moved over": {
+      "intent": "8348f63d59c5f536",
+      "tests": [
+        "a fresh selection is empty",
+        "a selection past the text iOS handed over is unknown",
+        "moving left selects what is after the cursor",
+        "removing it deletes two characters",
+        "removing it steps past it and deletes back",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/GestureEngine.swift",
+        "Implementation tapezeKeyboard/KeyboardState.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "developer-tools/Developer tools stay offline": {
       "intent": "b6502a2fa315f7f5",
       "tests": [
@@ -465,6 +533,27 @@
         "Implementation tapezeKeyboard/KeyView.swift",
         "Implementation tapezeKeyboard/KeyboardLayout.swift",
         "Implementation tapezeKeyboard/KeyboardView.swift",
+        "Test-source Tests/GestureEngine/main.swift"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "launch-diary/A launch that never drew is reported by the next one": {
+      "intent": "c60b2b670452bf6e",
+      "tests": [
+        "a first draw 2.5s after loading is reported as slow",
+        "a keyboard put away before drawing is not reported",
+        "a launch killed before its keys drew is reported by the next process",
+        "a launch that drew its keys is not reported",
+        "report: reports/dictation.xml",
+        "report: reports/gestures.xml",
+        "report: reports/release.xml",
+        "report: reports/tools.xml",
+        "the same process never reports itself"
+      ],
+      "bindings": [
+        "Implementation tapezeKeyboard/KeyboardLayout.swift",
+        "Implementation tapezeKeyboard/KeyboardViewController.swift",
         "Test-source Tests/GestureEngine/main.swift"
       ],
       "bounds": [],

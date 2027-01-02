@@ -1,6 +1,6 @@
 {
-  "base": "eeeb705e158e3f0ee6dc76e676ed713ed3d4730f",
-  "digest": "df1ea548ddcbd6b611f0c0b562642f306a464adc0c712dc6fbabb7516537b159",
+  "base": "37e33fb1aa79f6fc1596959a2a23b5cf7d211fda",
+  "digest": "c8d863285fd6c77078e6dc84701c8eb5eb7de61f2019426578133d67272a8803",
   "rows": [
     {
       "path": "Tests/Dictation/main.swift",
@@ -639,6 +639,26 @@
     },
     {
       "path": "tapezeKeyboard/KeyboardLayout.swift",
+      "requirement": "launch-diary/A launch that never drew is reported by the next one",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a first draw 2.5s after loading is reported as slow",
+        "a keyboard put away before drawing is not reported",
+        "a launch killed before its keys drew is reported by the next process",
+        "a launch that drew its keys is not reported",
+        "the same process never reports itself"
+      ],
+      "decision": "new",
+      "reason": "LaunchDiary lives here: it stores the stage a launch reached and decides which launches are reported as unfinished or slow.",
+      "test": "a launch killed before its keys drew is reported by the next process",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Which stage counts as unfinished depends on stored values, so tests cover it."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardLayout.swift",
       "requirement": "settings-sharing/Shared settings use the app group",
       "state": "new",
       "deleted": false,
@@ -776,6 +796,26 @@
     },
     {
       "path": "tapezeKeyboard/KeyboardState.swift",
+      "requirement": "cursor-movement/The keyboard selects what the cursor moved over",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a fresh selection is empty",
+        "a selection past the text iOS handed over is unknown",
+        "moving left selects what is after the cursor",
+        "removing it deletes two characters",
+        "removing it steps past it and deletes back"
+      ],
+      "decision": "new",
+      "reason": "Holds the selection preview, with nil text for a selection that reaches past what the keyboard can read.",
+      "test": "a selection past the text iOS handed over is unknown",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The preview mirrors a runtime value, which has no structural shape to lint."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardState.swift",
       "requirement": "settings-sharing/Shared settings use the app group",
       "state": "new",
       "deleted": false,
@@ -894,6 +934,89 @@
       }
     },
     {
+      "path": "tapezeKeyboard/KeyboardView.swift",
+      "requirement": "cursor-movement/Holding the space bar still opens a joystick",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a far lean repeats faster",
+        "a still hold opens the joystick with no sample",
+        "and moves no lines",
+        "leaning down moves one line down",
+        "leaning up moves one line up at once",
+        "opening it moves nothing, so lifting still types a space",
+        "side to side inside the band scrubs characters"
+      ],
+      "decision": "new",
+      "reason": "Runs the clock that ticks the tracker while a still thumb sends no samples, and draws the ring.",
+      "test": "a still hold opens the joystick with no sample",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Timing and travel thresholds are runtime behavior."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardView.swift",
+      "requirement": "gesture-typing/Tap types the centre letter, a flick types the surrounding letter",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "o swipe right into r types b",
+        "o swipe up-left types q",
+        "plain tap types i",
+        "short o flick right (0.65 half-sides) types b"
+      ],
+      "decision": "new",
+      "reason": "The only edit moves the hold picker doc comment back onto its struct; letter taps and flicks are read as before.",
+      "test": "plain tap types i",
+      "staticRule": {
+        "rule": "none",
+        "reason": "SwiftLint orphaned_doc_comment already rejects the misplaced comment; the typing behavior itself is geometric."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "cursor-movement/Moving a line keeps the column",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "an emoji counts twice in the offset",
+        "down keeps the column",
+        "down on the last line goes to its end",
+        "down onto a shorter line goes to its end",
+        "up keeps the column",
+        "up on the first line goes to its start",
+        "up onto a shorter line goes to its end"
+      ],
+      "decision": "new",
+      "reason": "Applies the LineMotion plan to the text proxy and rereads the text when the landing line may be cut short.",
+      "test": "up keeps the column",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The column depends on the text around the cursor, so tests cover it."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "cursor-movement/The keyboard selects what the cursor moved over",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a fresh selection is empty",
+        "a selection past the text iOS handed over is unknown",
+        "moving left selects what is after the cursor",
+        "removing it deletes two characters",
+        "removing it steps past it and deletes back"
+      ],
+      "decision": "new",
+      "reason": "Feeds its own cursor moves to the open selection, and refuses to cut, copy or delete one it cannot see all of.",
+      "test": "removing it steps past it and deletes back",
+      "staticRule": {
+        "rule": "none",
+        "reason": "What is selected depends on cursor moves at run time."
+      }
+    },
+    {
       "path": "tapezeKeyboard/KeyboardViewController.swift",
       "requirement": "edit-history/A new edit clears redo",
       "state": "new",
@@ -978,6 +1101,26 @@
       "staticRule": {
         "rule": "none",
         "reason": "Depends on touch timing and layout state; tested instead."
+      }
+    },
+    {
+      "path": "tapezeKeyboard/KeyboardViewController.swift",
+      "requirement": "launch-diary/A launch that never drew is reported by the next one",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "a first draw 2.5s after loading is reported as slow",
+        "a keyboard put away before drawing is not reported",
+        "a launch killed before its keys drew is reported by the next process",
+        "a launch that drew its keys is not reported",
+        "the same process never reports itself"
+      ],
+      "decision": "new",
+      "reason": "Writes each lifecycle stage to the shared defaults and saves a glitch for an unfinished or slow launch.",
+      "test": "a launch that drew its keys is not reported",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The order of lifecycle callbacks is decided by iOS, not by code structure."
       }
     },
     {
