@@ -1618,9 +1618,10 @@ struct KeyboardView: View {
     /// A thumb held still on the space bar sends no samples, so a clock
     /// opens the joystick and repeats its lines.
     private func startJoystickClock() {
-        joystick.start { [spaceCursor = _spaceCursor] in
-            let move = spaceCursor.wrappedValue.tick(time: ProcessInfo.processInfo.systemUptime)
-            return (move, spaceCursor.wrappedValue)
+        let cursor: State<SpaceCursorTracker> = _spaceCursor
+        joystick.start {
+            let move = cursor.wrappedValue.tick(time: ProcessInfo.processInfo.systemUptime)
+            return (move, cursor.wrappedValue)
         } apply: { move in
             performSpaceMove(move)
         }
